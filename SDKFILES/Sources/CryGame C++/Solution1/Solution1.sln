@@ -1,0 +1,35 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.37027.9 d17.14
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "CryGame", "CryGame\CryGame.vcxproj", "{A7EC04A5-D65C-4C45-969C-D842823446ED}"
+	ProjectSection(ProjectDependencies) = postProject
+	EndProjectSection
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Default = Debug|Default
+		Debug64|Default = Debug64|Default
+		Profile|Default = Profile|Default
+		Release|Default = Release|Default
+		Release64|Default = Release64|Default
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{A7EC04A5-D65C-4C45-969C-D842823446ED}.Debug|Default.ActiveCfg = Debug|Win32
+		{A7EC04A5-D65C-4C45-969C-D842823446ED}.Debug|Default.Build.0 = Debug|Win32
+		{A7EC04A5-D65C-4C45-969C-D842823446ED}.Debug64|Default.ActiveCfg = Debug64|Win32
+		{A7EC04A5-D65C-4C45-969C-D842823446ED}.Debug64|Default.Build.0 = Debug64|Win32
+		{A7EC04A5-D65C-4C45-969C-D842823446ED}.Profile|Default.ActiveCfg = Profile|Win32
+		{A7EC04A5-D65C-4C45-969C-D842823446ED}.Profile|Default.Build.0 = Profile|Win32
+		{A7EC04A5-D65C-4C45-969C-D842823446ED}.Release|Default.ActiveCfg = Release|Win32
+		{A7EC04A5-D65C-4C45-969C-D842823446ED}.Release|Default.Build.0 = Release|Win32
+		{A7EC04A5-D65C-4C45-969C-D842823446ED}.Release64|Default.ActiveCfg = Release64|Win32
+		{A7EC04A5-D65C-4C45-969C-D842823446ED}.Release64|Default.Build.0 = Release64|Win32
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {93AC244B-39DF-4423-A11C-E58C775228F9}
+	EndGlobalSection
+EndGlobal
