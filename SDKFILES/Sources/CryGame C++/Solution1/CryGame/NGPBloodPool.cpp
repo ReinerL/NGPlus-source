@@ -20,10 +20,12 @@
 #include "GameObject.h"
 #include "NGPBloodPool.h"
 #include "NGPBloodMesh.h"
+#include "NGPBloodRibbonMath.h"
 
 #define NGP_BLOOD_POOL_MAX_WIDTH 8.0f	// m
 #define NGP_BLOOD_POOL_MAX_CELLS 256	// terrain cells under a pool at most
 #define NGP_BLOOD_POOL_DATA 36			// floats of the render element's custom data (the shader's FromRE)
+#define NGP_BLOOD_POOL_BOX_CENTRE 0.15f	// m: the entity box's centre is at least this far over the centre ray's hit (a plain pool's is)
 
 static ISystem *s_pSystem = NULL;
 static int s_nSubmittedTotal = 0;
@@ -250,6 +252,15 @@ public:
 	}
 };
 
+// [NGP] A fade share (BODY_BLOOD_SPEC.md "Piece smears"): 0 .. 1, 0 for a
+// value not finite.
+static float NGP_BloodRibbonShare(float f)
+{
+	if (!_finite(f) || f < 0)
+		return 0;
+	return f > 1 ? 1.0f : f;
+}
+
 static CNGPBloodPoolDraw *NGP_BloodPoolOf(ISystem *pSystem, int nEntityId)
 {
 	if (!pSystem || !pSystem->GetIEntitySystem() || nEntityId <= 0 || nEntityId > 0xFFFF)
@@ -341,6 +352,11 @@ void NGP_BloodPoolBuildInit(SNGPBloodPoolBuild &b, const Vec3 &vC, const Vec3 &v
 	b.fWater = 0;
 	b.nFacing = b.nOutside = b.nTerrainTris = b.nObjects = b.nObjectTris = b.nSkipped = 0;
 	b.bFull = false;
+	b.nStrip = 0;
+	b.pStrip = NULL;
+	b.fStripV0 = b.fStripDV = 0;
+	b.bFrame = false;
+	memset(&b.frame, 0, sizeof(b.frame));
 	for (int x = 0; x < 3; x++)
 	{
 		b.bmin[x] = 1e9f;
@@ -549,6 +565,93 @@ static void NGP_BloodPoolFan(SNGPBloodPoolBuild &b, const Vec3 *pPoly, int k, co
 	}
 }
 
+// [NGP] A ribbon section's piece of surface: the convex polygon pPoly (k
+// points, already cut to the section's square and depth) cut to the column
+// of each quad of the strip (NGP_RibbonClipQuad) and added as fans, lifted
+// straight up by fLift (neighbouring sections lift their shared edge alike:
+// along their planes' normals it parted), each vertex's place in its quad
+// (NGP_RibbonPlace) in its colour: green its share along the section, red
+// and blue across the ribbon, 0 on its right edge, 1 on its left (along the
+// frame's B, as the gloss reads the relief; both: the vertex program reads it
+// whatever the byte order), alpha cA; the texture coordinates the same place (the shader
+// reads the colour: the renderer may draw this format without them). A
+// strip in a plane frame (b.bFrame, a severed piece's smear): the polygon
+// is cut and placed in the frame and lifted along its w.
+static void NGP_BloodPoolStripFans(SNGPBloodPoolBuild &b, const Vec3 *pPoly, int k, unsigned char cA)
+{
+	SNGPRibbonPt aIn[NGP_RIBBON_POLY], aOut[NGP_RIBBON_POLY];
+	int n = k < NGP_RIBBON_POLY ? k : NGP_RIBBON_POLY;
+	for (int i = 0; i < n; i++)
+	{
+		if (b.bFrame)
+		{
+			NGP_RibbonToFrame(b.frame, pPoly[i].x, pPoly[i].y, pPoly[i].z, aIn[i]);
+			continue;
+		}
+		aIn[i].x = pPoly[i].x;
+		aIn[i].y = pPoly[i].y;
+		aIn[i].z = pPoly[i].z;
+	}
+	bool bAny = false;
+	for (int iq = 0; iq + 1 < b.nStrip; iq++)
+	{
+		float q[4][2];
+		NGP_RibbonQuad(b.pStrip, iq, q);
+		int m = NGP_RibbonClipQuad(q, aIn, n, aOut);
+		if (m < 3)
+			continue;
+		bAny = true;
+		if ((int)b.verts.size() + m > NGP_BLOOD_POOL_MAX_VERTS)
+		{
+			b.bFull = true;
+			return;
+		}
+		float fA0 = b.pStrip[iq * 5 + 4], fA1 = b.pStrip[iq * 5 + 9];
+		ushort nBase = (ushort)b.verts.size();
+		for (int i = 0; i < m; i++)
+		{
+			float fAlong = 0, fAcross = 0;
+			NGP_RibbonPlace(q, aOut[i].x, aOut[i].y, fAlong, fAcross);
+			float fS = fA0 + (fA1 - fA0) * fAlong;
+			fS = fS < 0 ? 0.0f : (fS > 1 ? 1.0f : fS);
+			// across from the right edge (0) to the left (1): along the frame's
+			// B (N x T, T along the way), as the gloss pass reads its relief
+			float fV = 1 - fAcross;
+			struct_VERTEX_FORMAT_P3F_COL4UB_TEX2F v;
+			if (b.bFrame)
+			{
+				float afW[3];
+				NGP_RibbonFromFrame(b.frame, aOut[i].x, aOut[i].y, aOut[i].z + b.fLift, afW);
+				v.xyz = Vec3(afW[0], afW[1], afW[2]);
+			}
+			else
+				v.xyz = Vec3(aOut[i].x, aOut[i].y, aOut[i].z + b.fLift);
+			v.st[0] = b.fStripV0 + fS * b.fStripDV;
+			v.st[1] = fV;
+			unsigned char cS = (unsigned char)(fS * 255 + 0.5f);
+			unsigned char cC = (unsigned char)(fV * 255 + 0.5f);
+			v.color.bcolor[0] = cC;
+			v.color.bcolor[1] = cS;
+			v.color.bcolor[2] = cC;
+			v.color.bcolor[3] = cA;
+			b.verts.push_back(v);
+			for (int x = 0; x < 3; x++)
+			{
+				if (v.xyz[x] < b.bmin[x]) b.bmin[x] = v.xyz[x];
+				if (v.xyz[x] > b.bmax[x]) b.bmax[x] = v.xyz[x];
+			}
+		}
+		for (int i = 1; i + 1 < m; i++)
+		{
+			b.inds.push_back(nBase);
+			b.inds.push_back((ushort)(nBase + i));
+			b.inds.push_back((ushort)(nBase + i + 1));
+		}
+	}
+	if (!bAny)
+		b.nOutside++;
+}
+
 // One surface triangle (world): left out when it faces the plane's normal
 // less than fMinFace, else clipped to the pool's square and depth and added
 // as a fan (NGP_BloodPoolFan: the lift); its vertices' alpha fades the
@@ -618,6 +721,12 @@ void NGP_BloodPoolAddTri(SNGPBloodPoolBuild &b, const Vec3 &a, const Vec3 &c, co
 	if (fA > 1)
 		fA = 1;
 	unsigned char cA = (unsigned char)(fA * 255 + 0.5f);
+	// [NGP] a ribbon section: cut to its strip's quads, the place in the colour
+	if (b.nStrip >= 2 && !bWall)
+	{
+		NGP_BloodPoolStripFans(b, aPoly, k, cA);
+		return;
+	}
 	unsigned char cR = 255, cG = 255, cB = 255;
 	if (bWall)
 	{
@@ -841,6 +950,45 @@ void NGP_BloodPoolCreate(ISystem *pSystem, int nEntityId, const SNGPBloodPoolDes
 		return;
 	}
 	vD = vD * (1.0f / fDLen);
+	// [NGP] a ribbon section's strip: 2 .. NGP_RIBBON_MAX_CROSS cross-sections,
+	// finite, within the widest pool of the centre ray's start, the shares
+	// along 0 .. 1, its place on the texture
+	// [NGP] a strip in a plane frame (a severed piece's smear): a frame of
+	// unit axes at right angles, the ray's start in it
+	SNGPRibbonFrame frame;
+	memset(&frame, 0, sizeof(frame));
+	float fStripCX = d.x, fStripCY = d.y;
+	if (d.nFrame)
+	{
+		if (!d.nStrip || !NGP_RibbonFrameSet(frame, d.afFrame))
+		{
+			made.pszError = "bad frame";
+			return;
+		}
+		SNGPRibbonPt c;
+		NGP_RibbonToFrame(frame, d.x, d.y, d.z, c);
+		fStripCX = c.x;
+		fStripCY = c.y;
+	}
+	if (d.nStrip)
+	{
+		bool bOk = d.nStrip >= 2 && d.nStrip <= NGP_RIBBON_MAX_CROSS && _finite(d.fStripV0) && _finite(d.fStripDV)
+			&& d.fStripV0 >= 0 && d.fStripV0 < 4 && d.fStripDV > 0 && d.fStripDV < 4;
+		for (int i = 0; bOk && i < d.nStrip; i++)
+		{
+			const float *p = d.afStrip + i * 5;
+			for (int j = 0; j < 5; j++)
+				bOk = bOk && _finite(p[j]);
+			bOk = bOk && fabsf(p[0] - fStripCX) < NGP_BLOOD_POOL_MAX_WIDTH && fabsf(p[1] - fStripCY) < NGP_BLOOD_POOL_MAX_WIDTH
+				&& fabsf(p[2] - fStripCX) < NGP_BLOOD_POOL_MAX_WIDTH && fabsf(p[3] - fStripCY) < NGP_BLOOD_POOL_MAX_WIDTH
+				&& p[4] >= 0 && p[4] <= 1;
+		}
+		if (!bOk)
+		{
+			made.pszError = "bad strip";
+			return;
+		}
+	}
 
 	// the centre: the ray along the projection (straight down for a pool, as
 	// the engine's; along the hit for a splat)
@@ -889,6 +1037,27 @@ void NGP_BloodPoolCreate(ISystem *pSystem, int nEntityId, const SNGPBloodPoolDes
 	// plane), the pool stretched along it, a stream's room past its end
 	Vec3 vT, vB;
 	NGP_BloodPoolFrame(vN, d.fAngle, vT, vB, made.bFixedFrame);
+	// [NGP] a strip in a plane frame: the tangent along the section's heading
+	// in that frame (fAngle from its u towards its v) laid on the plane, so
+	// the gloss reads the relief across the smear as on the ground
+	if (d.nFrame)
+	{
+		float fA = DEG2RAD(d.fAngle);
+		float fC = cosf(fA), fS = sinf(fA);
+		Vec3 vH(frame.u[0] * fC + frame.v[0] * fS, frame.u[1] * fC + frame.v[1] * fS, frame.u[2] * fC + frame.v[2] * fS);
+		Vec3 vT1 = vH - vN * vH.Dot(vN);
+		float fL = vT1.GetLength();
+		if (fL > 0.01f)
+		{
+			vT1 = vT1 * (1.0f / fL);
+			Vec3 vB1 = vN.Cross(vT1);
+			if (NGP_BloodPoolUnit(vT1) && NGP_BloodPoolUnit(vB1))
+			{
+				vT = vT1;
+				vB = vB1;
+			}
+		}
+	}
 	float fSlope = sqrtf(vN.x * vN.x + vN.y * vN.y);
 	// fEdge: the pool's coverage edge downhill, m from the centre (the
 	// texture's along u, on the stretched half)
@@ -956,6 +1125,54 @@ void NGP_BloodPoolCreate(ISystem *pSystem, int nEntityId, const SNGPBloodPoolDes
 		b.fWallDepth = d.pszWallShader && d.fDripDepth > 0 && d.fDripDepth < 10 ? d.fDripDepth : 0;
 		b.fWallFace = d.fDripWallFace;
 		b.bSplit = fStretch > 1;
+	}
+	// [NGP] a ribbon section: the square around every corner of its strip (laid
+	// on the plane straight down: the quads' columns cut it exactly), out by
+	// the depth and a little
+	// [NGP] a strip in a plane frame: its corners carried along the frame's w
+	// onto the plane (the columns run along w)
+	Vec3 vFW(frame.w[0], frame.w[1], frame.w[2]);
+	float fFW = d.nFrame ? vFW.Dot(vN) : vN.z;
+	if (d.nStrip >= 2 && fFW > 0.05f)
+	{
+		b.nStrip = d.nStrip;
+		b.pStrip = d.afStrip;
+		b.fStripV0 = d.fStripV0;
+		b.fStripDV = d.fStripDV;
+		if (d.nFrame)
+		{
+			b.bFrame = true;
+			b.frame = frame;
+		}
+		float fT0 = 1e9f, fT1 = -1e9f, fHalf = 0;
+		for (int i = 0; i < d.nStrip * 2; i++)
+		{
+			float x = d.afStrip[(i / 2) * 5 + (i & 1) * 2], y = d.afStrip[(i / 2) * 5 + (i & 1) * 2 + 1];
+			Vec3 p;
+			if (d.nFrame)
+			{
+				float afW[3];
+				NGP_RibbonFromFrame(frame, x, y, 0, afW);
+				Vec3 q(afW[0], afW[1], afW[2]);
+				p = q - vFW * ((q - vC).Dot(vN) / fFW);
+			}
+			else
+				p = Vec3(x, y, vC.z - (vN.x * (x - vC.x) + vN.y * (y - vC.y)) / vN.z);
+			Vec3 r = p - vC;
+			float t = r.Dot(vT), s = fabsf(r.Dot(vB));
+			if (t < fT0) fT0 = t;
+			if (t > fT1) fT1 = t;
+			if (s > fHalf) fHalf = s;
+		}
+		float fM = 0.05f + d.fUp + d.fDown;
+		b.fT0 = fT0 - fM;
+		b.fT1 = fT1 + fM;
+		b.fHalf = fHalf + fM;
+	}
+	else if (d.nStrip)
+	{
+		made.pszError = "steep";
+		return;
 	}
 	b.fWater = p3D->GetWaterLevel(&vWaterProbe);
 	b.bWater = b.fWater > WATER_LEVEL_UNKNOWN + 1;
@@ -1098,10 +1315,24 @@ void NGP_BloodPoolCreate(ISystem *pSystem, int nEntityId, const SNGPBloodPoolDes
 	}
 	pDraw->m_afData[28] = fStretch;
 	pDraw->m_afData[29] = fStreamStart;
+	// [NGP] a ribbon section: its start on the texture and its length on it
+	// (NGPBloodRibbonVP's Ribbon; no flow)
+	if (b.nStrip >= 2)
+	{
+		pDraw->m_afData[28] = d.fStripV0;
+		pDraw->m_afData[29] = d.fStripDV;
+	}
 	pDraw->m_afData[32] = fTurnS;
 	pDraw->m_afData[33] = fSpread;
 	pDraw->m_afData[34] = b.fWallDepth;
 	pDraw->m_afData[35] = b.fWallDepth > 0 ? d.fGrowTime * d.fDripSpeed / b.fWallDepth : 0.0f;
+	// [NGP] a ribbon section (no flow: the slots are free): the fade of its
+	// start and end, shares of the section (NGPBloodRibbonVP's Ribbon.zw)
+	if (b.nStrip >= 2)
+	{
+		pDraw->m_afData[32] = NGP_BloodRibbonShare(d.fFadeIn);
+		pDraw->m_afData[33] = NGP_BloodRibbonShare(d.fFadeOut);
+	}
 	// the stream's scale: its texture as much smaller (the vertex program's
 	// FlowK.x; NGP_BloodPoolLamp clears the slot, Light puts it back)
 	pDraw->m_afData[15] = fStreamScale;
@@ -1126,7 +1357,9 @@ void NGP_BloodPoolCreate(ISystem *pSystem, int nEntityId, const SNGPBloodPoolDes
 	pDraw->m_nDraw = d.nDraw;
 	pDraw->m_box = AABB(Vec3(bmin[0] - 0.2f, bmin[1] - 0.2f, bmin[2] - 0.2f), Vec3(bmax[0] + 0.2f, bmax[1] + 0.2f, bmax[2] + 0.5f));
 	pDraw->m_fAlpha = 1;
-	pDraw->m_fT0 = pSystem->GetITimer() ? pSystem->GetITimer()->GetCurrTime() : 0;
+	// the clock starts fAge s ago for a pool laid again from a save (the age
+	// it had: grown, its stream and drips run on); 0 for a new one
+	pDraw->m_fT0 = (pSystem->GetITimer() ? pSystem->GetITimer()->GetCurrTime() : 0) - d.fAge;
 	pDraw->m_fGrowTime = d.fGrowTime;
 	pDraw->m_fSun = fSun;
 	pDraw->m_nVerts = nVerts;
@@ -1140,8 +1373,20 @@ void NGP_BloodPoolCreate(ISystem *pSystem, int nEntityId, const SNGPBloodPoolDes
 	pDraw->SetEntity(pEnt);
 	pEnt->InitEntityRenderState();
 	pEnt->SetContainer(pDraw);
-	pEnt->SetBBox(Vec3(bmin[0] - vC.x - 0.2f, bmin[1] - vC.y - 0.2f, bmin[2] - vC.z - 0.2f),
-		Vec3(bmax[0] - vC.x + 0.2f, bmax[1] - vC.y + 0.2f, bmax[2] - vC.z + 0.5f));
+	// The 3D engine files an entity under a vis area by its box's CENTRE
+	// (CVisAreaManager::SetEntityArea). A pool's drip walls reach up to a metre
+	// under the floor, which put the centre under the room's volume: the pool
+	// was filed under no room and never drawn indoors, fresh or loaded (the
+	// user's Carrier room, 2026-11-08: 4 wall triangles, the mesh 1 m deep; a
+	// pool without walls, centre 0.15 m over the floor, drew). So the box's top
+	// is raised until its centre is NGP_BLOOD_POOL_BOX_CENTRE over the centre
+	// ray's hit; a box whose centre is over that already is as it was.
+	float fBoxLo = bmin[2] - vC.z - 0.2f;
+	float fBoxHi = bmax[2] - vC.z + 0.5f;
+	if (fBoxLo + fBoxHi < 2 * NGP_BLOOD_POOL_BOX_CENTRE)
+		fBoxHi = 2 * NGP_BLOOD_POOL_BOX_CENTRE - fBoxLo;
+	pEnt->SetBBox(Vec3(bmin[0] - vC.x - 0.2f, bmin[1] - vC.y - 0.2f, fBoxLo),
+		Vec3(bmax[0] - vC.x + 0.2f, bmax[1] - vC.y + 0.2f, fBoxHi));
 
 	made.bMade = true;
 	made.nVerts = pDraw->m_nVerts;
@@ -1153,6 +1398,16 @@ void NGP_BloodPoolCreate(ISystem *pSystem, int nEntityId, const SNGPBloodPoolDes
 	made.fNormal[1] = vN.y;
 	made.fNormal[2] = vN.z;
 	made.fSun = fSun;
+}
+
+bool NGP_BloodRibbonFade(ISystem *pSystem, int nEntityId, float fFadeIn, float fFadeOut)
+{
+	CNGPBloodPoolDraw *p = NGP_BloodPoolOf(pSystem, nEntityId);
+	if (!p)
+		return false;
+	p->m_afData[32] = NGP_BloodRibbonShare(fFadeIn);
+	p->m_afData[33] = NGP_BloodRibbonShare(fFadeOut);
+	return true;
 }
 
 bool NGP_BloodPoolAlpha(ISystem *pSystem, int nEntityId, float fAlpha)

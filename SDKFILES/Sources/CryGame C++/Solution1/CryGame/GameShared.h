@@ -119,6 +119,30 @@ typedef unsigned char ACTIONTYPE;
 // No handler: CryGame reads its keys from the bindings (NGPPhotoMode.cpp).
 #define ACTION_PHOTO_MODE				70
 
+// [NGP] Heal key: bandages with a medkit of the backpack (see HEAL_SPEC.md).
+#define ACTION_HEAL						71
+
+// [NGP] Map key: opens the PDA on its Mission tab, the map (see PDA_SPEC.md, section 7).
+#define ACTION_MAP						72
+
+// [NGP] Shoulder key: in third person the camera goes over the other shoulder (see THIRD_PERSON_SPEC.md).
+#define ACTION_SHOULDER					73
+
+// [NGP] Cover key: in third person at the wall the camera looks at (see COVER_SPEC.md).
+#define ACTION_COVER					74
+
+// [NGP] Vest repair key: a repair kit onto the worn vest, timed (see ARMOR_SPEC.md "The repair key").
+#define ACTION_VEST_REPAIR			75
+
+// [NGP] The pickup keys (CRYGAME_DLL_SPEC.md section 133): pick up, stash in
+// the backpack, use an item (heal, put on, search), drag / carry. No handler:
+// Lua polls their keys (Input:GetBinding). Each may share its key with any
+// other action (NGP_IsShareableAction, GameActionInput.cpp).
+#define ACTION_TAKE						76
+#define ACTION_STASH					77
+#define ACTION_USE_ITEM					78
+#define ACTION_DRAG						79
+
 #define PLAYER_MAX_WEAPONS			9
 
 //////////////////////////////////////////////////////////////////////////

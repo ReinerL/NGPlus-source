@@ -27,8 +27,8 @@
 //////////////////////////////////////////////////////////////////////////////////////////////
 // Version of the game
 #define GAME_MAIN_VERSION						1						//!< [0..255]
-#define GAME_SUB_VERSION						3						//!< [0..255] patch version number, shown in menu
-#define GAME_PATCH_VERSION					3						//!< [0..256*256[
+#define GAME_SUB_VERSION						4						//!< [0..255] patch version number, shown in menu [NGP] 4 as the retail 1.4 build prints (was 3, so the menu said v1.3; CRYGAME_DLL_SPEC 98)
+#define GAME_PATCH_VERSION					0						//!< [0..256*256[ [NGP] 0 as the retail 1.4 build (was 3); only Game:GetVersion() without a format prints it
 #define SERVERINFO_FORMAT_VERSION		87				  //!< [0..255] bump if server info format changes (old version won't show up any more)
 #define NETWORK_FORMAT_VERSION			5						//!< [0..2^32] bump if netcode stream format changes
  
@@ -216,6 +216,11 @@ struct ActionInfo
 
 typedef std::map<string,ActionInfo> ActionsEnumMap;
 typedef ActionsEnumMap::iterator ActionsEnumMapItor;
+
+// [NGP] True for the pickup keys (TAKE, STASH, USE_ITEM, DRAG; section 133):
+// binding one never takes its key off another action, and binding another
+// action never takes that key off it (GameActionInput.cpp).
+bool NGP_IsShareableAction(const char *pszAction);
 typedef std::multimap<string, CTagPoint *> TagPointMap;
 
 typedef std::map<CIPAddress, SXServerInfos>	ServerInfosMap;

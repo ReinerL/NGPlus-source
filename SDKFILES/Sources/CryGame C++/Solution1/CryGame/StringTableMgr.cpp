@@ -21,6 +21,7 @@
 #include <IInput.h>
 #include "NGPHeapCheck.h"	// [NGP] CrySystem free-list watchdog
 #include "NGPKeyNames.h"	// [NGP] character keys: layout letter or US name
+#include "NGPAnsiText.h"	// [NGP] a Lua byte string widened with the ANSI code page
 
 // [NGP] NGPKeyNames.cpp lists the character keys by their XKEY values
 typedef char NGP_XKeyValuesCheck[(XKEY_0 == 0x17 && XKEY_A == 0x21 && XKEY_W == 0x37
@@ -634,7 +635,11 @@ void CStringTableMgr::AppendToUnicodeString(const string& sSource, wstring &sDes
 #if defined(LINUX)
 	swprintf (&swTemp[0], swTemp.size(), L"%S", sSource.c_str());
 #else
-	swprintf (&swTemp[0], L"%S", sSource.c_str());
+	// [NGP] a plain Lua string is a byte string of the system's ANSI code
+	// page: its letters, not byte N as U+00N (swprintf's %S in the C locale).
+	// A folder named in Cyrillic (a profile) drew as Latin-1 letters
+	// otherwise. NGPAnsiText.h
+	NGP_AnsiToWide(sSource.c_str(), (int)strlen(sSource.c_str()), &swTemp[0], (int)swTemp.size(), CP_ACP);
 #endif
 	wstring tmp(&swTemp[0]);
 	sDest += tmp;

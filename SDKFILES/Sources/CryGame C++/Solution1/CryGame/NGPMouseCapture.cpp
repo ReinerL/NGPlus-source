@@ -166,7 +166,7 @@ void NGP_MouseCaptureInit(ISystem *pSystem, NGP_WindowModeLogFn pfnLog)
 	IConsole *pConsole = pSystem ? pSystem->GetIConsole() : NULL;
 	ICVar *pMode = pConsole ? pConsole->GetCVar("ngp_screen_mode") : NULL;
 	IInput *pInput = NGP_Input();
-	if (!pMode || !pInput || pMode->GetIVal() == NGP_SCREEN_FULLSCREEN)
+	if (!pMode || !pInput || pMode->GetIVal() == NGP_SCREEN_FULLSCREEN || NGP_FocusBisectOff('m'))
 		return;
 	// CryInput took the mouse at its init, before CryGame loaded; the main
 	// menu comes after the game's own init, which takes seconds.
@@ -182,6 +182,8 @@ void NGP_MouseCaptureTick(ISystem *pSystem, int nScreenMode, bool bPlaying)
 	HWND hWnd = NGP_GameWindow();
 	if (!pInput || !hWnd)
 		return;
+	if (NGP_FocusBisectOff('m'))
+		return;  // the vanilla capture (the bisect of section 44)
 	if (nScreenMode == NGP_SCREEN_FULLSCREEN)
 	{
 		// switched to fullscreen while free: back to the vanilla capture
@@ -275,6 +277,8 @@ bool NGP_MouseCaptureBeforeMessage(HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM l
 
 void NGP_MouseCaptureAfterMessage(HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lParam)
 {
+	if (NGP_FocusBisectOff('m'))
+		return;  // the vanilla capture (the bisect of section 44)
 	if (NGP_IsDeactivation(nMsg, wParam))
 	{
 		s_nState = -1;

@@ -111,6 +111,8 @@ namespace
 		int nIndex;
 		string sName;			// CGF material name before '(' (CMatInfo::sMaterialName)
 		string sMaterial;		// empty: the slot only takes the preview
+		bool bHdOnly;			// [NGP] a part the preset leaves alone: its material only with ngp_wmtl_hd
+		SNGPSlot() : nIndex(0), bHdOnly(false) {}
 	};
 
 	struct SNGPModel
@@ -126,7 +128,8 @@ namespace
 		XmlNodeRef node;
 		SShaderItem item;		// built on first use; holds one reference
 		bool bBuilt;
-		SNGPMaterialDef() : bBuilt(false) {}
+		bool bHd;				// [NGP] built with a FileHD texture (ngp_wmtl_hd on)
+		SNGPMaterialDef() : bBuilt(false), bHd(false) {}
 	};
 	typedef std::map<string, SNGPMaterialDef> NGPMaterialMap;	// key: lower-case name
 
@@ -136,6 +139,7 @@ namespace
 		SShaderItem applied;
 		int nRefs;				// references the slot owns (and ours on applied)
 		int nPass;
+		bool bHd;				// [NGP] applied was built with HD textures (the probe's count)
 	};
 	typedef std::map<CMatInfo*, SNGPSlotState> NGPSlotStates;
 
@@ -144,12 +148,14 @@ namespace
 	ICVar *g_pNGPPreviewWeapon = NULL;
 	ICVar *g_pNGPReload = NULL;
 	ICVar *g_pNGPSync = NULL;
+	ICVar *g_pNGPHd = NULL;		// [NGP] ngp_wmtl_hd
 
 	std::vector<SNGPModel> g_vNGPModels;
 	NGPMaterialMap g_mNGPShipped;
 	NGPMaterialMap g_mNGPDev;
 	std::vector<string> g_vNGPDevOrder;
 	bool g_bNGPShippedLoaded = false;
+	bool g_bNGPShippedHd = false;	// [NGP] ngp_wmtl_hd when the shipped file was read: its items use it
 	bool g_bNGPDevLoaded = false;
 	string g_sNGPLastPreview;
 	std::map<string, IStatObj*> g_mNGPObjects;	// held for the session, never released
@@ -234,8 +240,12 @@ namespace
 	//////////////////////////////////////////////////////////////////////
 	// One <Material> of the editor's library format, as CMatMan::LoadMaterial
 	// and LoadMaterialShader read it. Sub-materials are not used here.
-	SShaderItem NGPBuildItem(ISystem *pSystem, XmlNodeRef node)
+	// [NGP] With bHd a texture's FileHD (the HD weapon textures,
+	// tools/weapon_materials.py) is taken instead of its File; bUsedHd tells
+	// whether one was.
+	SShaderItem NGPBuildItem(ISystem *pSystem, XmlNodeRef node, bool bHd, bool &bUsedHd)
 	{
+		bUsedHd = false;
 		SShaderItem none;
 		IRenderer *pRenderer = pSystem->GetIRenderer();
 		if (!pRenderer || !node)
@@ -285,7 +295,14 @@ namespace
 			if (nTexId < 0)
 				continue;
 			SEfResTexture &t = sr.m_Textures[nTexId];
-			t.m_Name = NGPAttr(tex, "File");
+			const char *pszHd = NGPAttr(tex, "FileHD");
+			if (bHd && *pszHd)
+			{
+				t.m_Name = pszHd;
+				bUsedHd = true;
+			}
+			else
+				t.m_Name = NGPAttr(tex, "File");
 			if (*NGPAttr(tex, "Amount"))
 				t.m_Amount = (byte)atoi(NGPAttr(tex, "Amount"));
 			if (*NGPAttr(tex, "IsTileU"))
@@ -367,6 +384,7 @@ namespace
 	void NGPLoadShipped(ISystem *pSystem)
 	{
 		g_bNGPShippedLoaded = true;
+		g_bNGPShippedHd = g_pNGPHd && g_pNGPHd->GetIVal() != 0;
 		g_vNGPModels.clear();
 		NGPReleaseMaterials(g_mNGPShipped);
 
@@ -396,13 +414,15 @@ namespace
 				slot.nIndex = atoi(NGPAttr(snode, "Index"));
 				slot.sName = NGPAttr(snode, "Name");
 				slot.sMaterial = NGPAttr(snode, "Material");
+				slot.bHdOnly = atoi(NGPAttr(snode, "HdOnly")) != 0;
 				model.slots.push_back(slot);
 			}
 			g_vNGPModels.push_back(model);
 		}
 		NGPReadLibrary(root->findChild("Library"), g_mNGPShipped, NULL);
-		pSystem->GetILog()->Log("\001[NGP] WMTL %s: %d models, %d materials, preset '%s'",
-			sFile.c_str(), (int)g_vNGPModels.size(), (int)g_mNGPShipped.size(), NGPAttr(root, "Preset"));
+		pSystem->GetILog()->Log("\001[NGP] WMTL %s: %d models, %d materials, preset '%s', HD textures %s",
+			sFile.c_str(), (int)g_vNGPModels.size(), (int)g_mNGPShipped.size(), NGPAttr(root, "Preset"),
+			g_bNGPShippedHd ? "on" : "off");
 	}
 
 	// The editor's working library. The copy in the game folder is the one
@@ -429,9 +449,12 @@ namespace
 
 	//////////////////////////////////////////////////////////////////////
 	// The item of material sName: the 3D engine's NGP_Weapons.<name> first
-	// (editor library, live edits), then the XML file.
-	bool NGPResolve(ISystem *pSystem, const string &sName, bool bDev, SShaderItem &out)
+	// (editor library, live edits), then the XML file. [NGP] *pHd: the item
+	// was built with HD textures (shipped file read with ngp_wmtl_hd on).
+	bool NGPResolve(ISystem *pSystem, const string &sName, bool bDev, SShaderItem &out, bool *pHd = NULL)
 	{
+		if (pHd)
+			*pHd = false;
 		if (sName.empty())
 			return false;
 		I3DEngine *p3DEngine = pSystem->GetI3DEngine();
@@ -453,12 +476,14 @@ namespace
 		if (!it->second.bBuilt)
 		{
 			it->second.bBuilt = true;
-			it->second.item = NGPBuildItem(pSystem, it->second.node);
+			it->second.item = NGPBuildItem(pSystem, it->second.node, !bDev && g_bNGPShippedHd, it->second.bHd);
 			if (!it->second.item.m_pShader)
 				pSystem->GetILog()->LogError("[NGP] WMTL material %s: shader %s did not load", sName.c_str(),
 					NGPAttr(it->second.node, "Shader"));
 		}
 		out = it->second.item;
+		if (pHd)
+			*pHd = it->second.bHd;
 		return out.m_pShader != NULL;
 	}
 
@@ -491,7 +516,7 @@ namespace
 	// Puts want (or, with bWant false, the original) on one slot that owns
 	// nRefs references to its item (see the file comment). True when the
 	// slot's item changed.
-	bool NGPApplySlot(ISystem *pSystem, CMatInfo *pSlot, bool bWant, const SShaderItem &want,
+	bool NGPApplySlot(ISystem *pSystem, CMatInfo *pSlot, bool bWant, const SShaderItem &want, bool bHd,
 		const SNGPModel &model, int nIndex, int nRefs)
 	{
 		SShaderItem cur = pSlot->shaderItem;
@@ -517,6 +542,7 @@ namespace
 			pSlot->shaderItem = want;
 			NGPRelease(it->second.applied, it->second.nRefs);
 			it->second.applied = want;
+			it->second.bHd = bHd;
 			pSystem->GetILog()->Log("\001[NGP] WMTL %s slot %d now %s", model.sFile.c_str(), nIndex, NGPShaderName(want));
 			return true;
 		}
@@ -532,6 +558,7 @@ namespace
 		st.applied = want;
 		st.nRefs = nRefs;
 		st.nPass = g_nNGPPass;
+		st.bHd = bHd;
 		NGPAddRef(want, nRefs);
 		pSlot->shaderItem = want;
 		g_mNGPStates[pSlot] = st;
@@ -542,16 +569,22 @@ namespace
 	}
 
 	bool NGPWanted(ISystem *pSystem, const SNGPModel &model, const SNGPSlot &slot, bool bOn,
-		bool bPreview, const SShaderItem &preview, SShaderItem &want)
+		bool bPreview, const SShaderItem &preview, SShaderItem &want, bool &bHd)
 	{
+		bHd = false;
 		if (!bOn)
 			return false;
+		// [NGP] A part the preset leaves alone (alpha-tested, lens) takes its
+		// HD copy only with the HD textures, and never the preview: it keeps
+		// its CGF material otherwise, as before the HD textures.
+		if (slot.bHdOnly)
+			return g_bNGPShippedHd && NGPResolve(pSystem, slot.sMaterial, false, want, &bHd);
 		if (bPreview && NGPIsPreviewModel(model))
 		{
 			want = preview;
 			return true;
 		}
-		return NGPResolve(pSystem, slot.sMaterial, false, want);
+		return NGPResolve(pSystem, slot.sMaterial, false, want, &bHd);
 	}
 
 	// Once per model file: why its slots were left alone.
@@ -626,8 +659,9 @@ namespace
 			if (!pSlot)
 				continue;
 			SShaderItem want;
-			bool bWant = NGPWanted(pSystem, model, slot, bOn, bPreview, preview, want);
-			if (NGPApplySlot(pSystem, pSlot, bWant, want, model, slot.nIndex, NGP_WMTL_CHARACTER_SLOT_REFS))
+			bool bHd = false;
+			bool bWant = NGPWanted(pSystem, model, slot, bOn, bPreview, preview, want, bHd);
+			if (NGPApplySlot(pSystem, pSlot, bWant, want, bHd, model, slot.nIndex, NGP_WMTL_CHARACTER_SLOT_REFS))
 				bChanged = true;
 		}
 		return bChanged;
@@ -647,8 +681,9 @@ namespace
 			if (!pSlot)
 				continue;
 			SShaderItem want;
-			bool bWant = NGPWanted(pSystem, model, slot, bOn, bPreview, preview, want);
-			NGPApplySlot(pSystem, pSlot, bWant, want, model, slot.nIndex, NGP_WMTL_OBJECT_SLOT_REFS);
+			bool bHd = false;
+			bool bWant = NGPWanted(pSystem, model, slot, bOn, bPreview, preview, want, bHd);
+			NGPApplySlot(pSystem, pSlot, bWant, want, bHd, model, slot.nIndex, NGP_WMTL_OBJECT_SLOT_REFS);
 		}
 	}
 
@@ -985,7 +1020,11 @@ namespace
 		out.nSlots++;
 		NGPSlotStates::const_iterator it = g_mNGPStates.find(pSlot);
 		if (it != g_mNGPStates.end() && NGPSameItem(cur, it->second.applied))
+		{
 			out.nOurs++;
+			if (it->second.bHd)
+				out.nHd++;
+		}
 		if (cur.m_pShader && NGPIsCgfShader(cur.m_pShader->GetName(), slot.sName.c_str()))
 			out.nCgf++;
 		if (NGPHasTemplate(cur.m_pShader, pszTemplate))
@@ -996,7 +1035,7 @@ namespace
 //////////////////////////////////////////////////////////////////////
 SNGPWeaponMaterialProbe::SNGPWeaponMaterialProbe()
 {
-	nSlots = nOurs = nCgf = nTempl = 0;
+	nSlots = nOurs = nCgf = nTempl = nHd = 0;
 	szShader[0] = 0;
 }
 
@@ -1090,6 +1129,11 @@ void NGP_WeaponMaterialsInit(ISystem *pSystem)
 	g_pNGPSync = pConsole->CreateVariable("ngp_wmtl_sync", "1", 0,
 		"1 = a weapon class's new models get their materials when they are made, and the player's shader "
 		"effects are applied again when the weapon in hand changes material; 0 = only the next pass (autotest control)");
+	// [NGP] §95 the HD weapon textures. A string default: Lua writes it
+	// (setglobal), and an int CVar would keep its value apart from the
+	// string Lua sets (§35).
+	g_pNGPHd = pConsole->CreateVariable("ngp_wmtl_hd", "1", 0,
+		"1 = HD weapon textures (FileHD of Materials/WeaponMaterials.xml), 0 = the game's textures (Options > Graphics)");
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -1099,6 +1143,15 @@ void NGP_WeaponMaterialsTick(ISystem *pSystem, CWeaponSystemEx *pWeapons)
 		return;
 	DWORD dwNow = GetTickCount();
 	bool bReload = g_pNGPReload->GetIVal() != 0;
+	// [NGP] The HD textures switched: the items are built with the texture
+	// set of the moment the file was read, so read it again (every slot back
+	// to its original first, as for ngp_wmtl_reload).
+	bool bHdNow = g_pNGPHd && g_pNGPHd->GetIVal() != 0;
+	if (g_bNGPShippedLoaded && bHdNow != g_bNGPShippedHd)
+	{
+		pSystem->GetILog()->Log("\001[NGP] WMTL HD weapon textures %s", bHdNow ? "on" : "off");
+		bReload = true;
+	}
 	const char *pszPreview = g_pNGPPreview->GetString();
 	string sPreviewCVar = pszPreview ? pszPreview : "";
 	bool bPreviewChanged = sPreviewCVar != g_sNGPLastPreview;

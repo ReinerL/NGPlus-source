@@ -22,6 +22,7 @@
 #include <tlhelp32.h>
 #include "NGPCrashReport.h"
 #include "NGPHeapCheck.h"
+#include "NGPMemWatch.h"
 
 #ifndef STACK_SIZE_PARAM_IS_A_RESERVATION
 #define STACK_SIZE_PARAM_IS_A_RESERVATION 0x00010000
@@ -67,22 +68,22 @@ static void NGP_CRWrite(const char *psz)
 		WriteFile(s_hNGPReport, psz, lstrlenA(psz), &n, NULL);
 }
 
+// [NGP] Section 118: from the loader's own list (NGPMemWatch.cpp), not from a
+// Toolhelp snapshot: the snapshot allocates inside the process, and in the
+// 2026-11-15 crash (no address space left) it failed, so the report had no
+// modules, no frames, "?" for the crashed address and no other threads.
 static void NGP_CRLoadModules()
 {
+	static SNGPMemModule s_aListed[NGP_CR_MAX_MODULES];
+	int nListed = NGP_MemListModules(s_aListed, NGP_CR_MAX_MODULES);
 	s_nNGPModules = 0;
-	HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
-	if (h == INVALID_HANDLE_VALUE)
-		return;
-	MODULEENTRY32 me;
-	me.dwSize = sizeof(me);
-	for (BOOL ok = Module32First(h, &me); ok && s_nNGPModules < NGP_CR_MAX_MODULES; ok = Module32Next(h, &me))
+	for (int i = 0; i < nListed; i++)
 	{
 		SNGPModule &m = s_NGPModules[s_nNGPModules++];
-		m.base = (unsigned int)me.modBaseAddr;
-		m.end = m.base + me.modBaseSize;
-		lstrcpynA(m.name, me.szModule, sizeof(m.name));
+		m.base = s_aListed[i].nBase;
+		m.end = m.base + s_aListed[i].nSize;
+		lstrcpynA(m.name, s_aListed[i].szName, sizeof(m.name));
 	}
-	CloseHandle(h);
 }
 
 static const SNGPModule *NGP_CRModuleOf(unsigned int a)
@@ -145,7 +146,14 @@ static void NGP_CRAllThreads(DWORD tidCrashed)
 {
 	HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
 	if (h == INVALID_HANDLE_VALUE)
+	{
+		// The snapshot needs a big block of address space (every thread of the
+		// machine): it is the first thing to fail when the process is out of memory.
+		char szNone[160];
+		wsprintfA(szNone, "\r\n=== other threads: not listed (CreateToolhelp32Snapshot failed, error %u)\r\n", GetLastError());
+		NGP_CRWrite(szNone);
 		return;
+	}
 	THREADENTRY32 te;
 	te.dwSize = sizeof(te);
 	DWORD pid = GetCurrentProcessId();
@@ -222,6 +230,23 @@ static void NGP_CRReport(EXCEPTION_POINTERS *ep, DWORD tidCrashed, unsigned int 
 	else
 		wsprintfA(sz, "CrySystem free lists: sound, %d free nodes\r\n", nNodes);
 	NGP_CRWrite(sz);
+	// The address space right now (VirtualQuery only). A 32-bit process that
+	// ran out of it dies in unrelated code: CryMalloc's page refill asks malloc
+	// for 128 KB, gets NULL and writes to 0x1000 (CrySystem+0x24E89).
+	SNGPMemInfo mem;
+	if (NGP_MemSnapshot(&mem))
+	{
+		char szMem[400];
+		NGP_MemFormat(&mem, szMem, sizeof(szMem));
+		wsprintfA(sz, "address space: %s%s\r\n", szMem, NGP_MemIsLow(&mem) ? "\r\n  LOW: the process is out of memory" : "");
+		NGP_CRWrite(sz);
+	}
+	if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters > 1)
+	{
+		const SNGPModule *pAt = NGP_CRModuleOf((unsigned int)er->ExceptionAddress);
+		if (pAt && NGP_MemIsRefillFault(pAt->name, (unsigned int)er->ExceptionAddress - pAt->base, (unsigned int)er->ExceptionInformation[1]))
+			NGP_CRWrite("cause: CryMalloc's page refill got NULL from malloc(0x20000): the process is out of address space\r\n");
+	}
 	NGP_CRThread(tidCrashed, ep->ContextRecord, "CRASHED");
 	NGP_CRAllThreads(tidCrashed);
 	wsprintfA(sz, "\r\n=== modules\r\n");

@@ -7,6 +7,7 @@
 #include <string.h>
 #include <IInput.h>
 #include "NGPInputFocus.h"
+#include "NGPWindowMode.h"	// NGP_FocusBisectOff (the bisect of section 44)
 
 #define NGP_KEYBOARD_KEYS 0x100		// the keyboard's XKEY codes are below
 #define NGP_MOUSE_BUTTONS 8			// XKEY_MOUSE1 .. XKEY_MOUSE8
@@ -82,7 +83,7 @@ static void NGP_LetGoOfKeys(IInput *pInput, const char *pszWhat)
 void NGP_InputFocusAfterMessage(HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lParam)
 {
 	const char *pszLoss = NGP_FocusLossName(nMsg, wParam);
-	if (!pszLoss && nMsg != WM_SETFOCUS)
+	if ((!pszLoss && nMsg != WM_SETFOCUS) || NGP_FocusBisectOff('k'))
 		return;
 	IInput *pInput = s_pSystem ? s_pSystem->GetIInput() : NULL;
 	if (!pInput)

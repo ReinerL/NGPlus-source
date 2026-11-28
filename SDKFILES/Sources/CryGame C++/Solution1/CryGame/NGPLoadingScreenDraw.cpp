@@ -391,11 +391,59 @@ static float NGP_DrawObjectives(float x, float y, float w)
 	return nLines > 0 ? ry - L.fObjRowGap - y : 0.0f;
 }
 
+// The strip about the level just left (KILL_STATS_SPEC.md): a header line,
+// "PREVIOUS LEVEL: FORT" at the left and the run at the right, over columns
+// of label, value and the difference against the run before (green better,
+// red worse). Returns its height.
+static float NGP_DrawReport(float x, float y, float w)
+{
+	const NGPLoadLayout &L = g_NGPLoad.L;
+	const NGPLoadReport &R = g_NGPLoad.report;
+	float h = L.fReportH;
+	NGP_Quad(x, y, w, h, L.cPanel, 0.5f);
+	NGP_Outline(x, y, w, h, L.fBorderW, L.cBorder, 1.0f);
+	NGP_Corners(x, y, w, h, L.fCorner * 0.6f, L.fCornerW, L.cCorner);
+	float px = x + L.fReportPad;
+	float pw = w - 2.0f * L.fReportPad;
+	float fHeadY = y + 4.0f;
+	wstring wTitle = R.wHead;
+	if (!R.wLevel.empty())
+	{
+		wTitle += L": ";
+		wTitle += R.wLevel;
+	}
+	NGP_FontSet(L.fReportHead, L.cAccent, 1.0f);
+	NGP_Text(wTitle, px, fHeadY, 1.0f);
+	NGP_FontSet(L.fReportHead, L.cMuted, 1.0f);
+	NGP_Text(R.wRight, px + pw - NGP_TextW(R.wRight, 0.0f), fHeadY, 0.0f);
+	float fLabelY = fHeadY + L.fReportHead + 4.0f;
+	float fValueY = fLabelY + L.fReportLabel + 1.0f;
+	float fDeltaY = fValueY + L.fReportValue + 3.0f;
+	float cw = pw / (float)(R.nCols > 0 ? R.nCols : 1);
+	for (int i = 0; i < R.nCols; i++)
+	{
+		const NGPLoadReportCol &c = R.aCol[i];
+		float cx = px + cw * (float)i + cw * 0.5f;
+		NGP_FontSet(L.fReportLabel, L.cLabel, 1.0f);
+		NGP_Text(c.wLabel, cx - NGP_TextW(c.wLabel, 0.0f) * 0.5f, fLabelY, 0.0f);
+		NGP_FontSet(L.fReportValue, L.cText, 1.0f);
+		NGP_Text(c.wValue, cx - NGP_TextW(c.wValue, 0.0f) * 0.5f, fValueY, 0.0f);
+		if (!c.wDelta.empty())
+		{
+			NGP_FontSet(L.fReportDelta, c.nSign > 0 ? L.cBetter : (c.nSign < 0 ? L.cWorse : L.cMuted), 1.0f);
+			NGP_Text(c.wDelta, cx - NGP_TextW(c.wDelta, 0.0f) * 0.5f, fDeltaY, 0.0f);
+		}
+	}
+	g_NGPLoad.nReportColsDrawn = R.nCols;
+	return h;
+}
+
 // The right column: title, brief (or the save's objectives), the level
-// picture, the character.
+// picture, the previous-level strip, the character.
 static void NGP_DrawRight(float x, float y, float w, float fBottom)
 {
 	const NGPLoadLayout &L = g_NGPLoad.L;
+	g_NGPLoad.nReportColsDrawn = 0;
 	NGP_DrawTitle(x, y, w);
 	float by = y + L.fTitleFont + 6.0f;
 	float fTextH = 2.0f * L.fBriefLine;	// the brief's two lines: the picture stays where it was
@@ -415,9 +463,10 @@ static void NGP_DrawRight(float x, float y, float w, float fBottom)
 	}
 	float py = by + fTextH + 6.0f;
 	float fCharH = g_NGPLoad.bChar ? L.fCharFont + L.fLabelFont + NGP_PerkRowsH(w) + 22.0f : 0.0f;	// the picture gives the room the perk rows take
+	float fRepH = g_NGPLoad.report.bOn ? L.fReportH + L.fReportGap : 0.0f;	// the strip takes its room from the picture too
 	float ph = w / L.fPhotoAspect;
-	if (py + ph > fBottom - fCharH)
-		ph = fBottom - fCharH - py;
+	if (py + ph > fBottom - fCharH - fRepH)
+		ph = fBottom - fCharH - fRepH - py;
 	if (g_NGPLoad.texPhoto.nId >= 0 && ph > 10.0f)
 	{
 		float pw = w;	// the column's width; a lower frame crops the picture more, never stretches it
@@ -426,8 +475,14 @@ static void NGP_DrawRight(float x, float y, float w, float fBottom)
 		NGP_Outline(x, py, pw, ph, L.fBorderW, L.cBorder, 1.0f);
 		NGP_Corners(x - 2.0f, py - 2.0f, pw + 4.0f, ph + 4.0f, L.fCorner * 0.8f, L.fCornerW, L.cCorner);
 	}
+	float fBelow = py + (ph > 10.0f ? ph : 0.0f);	// the picture's bottom
+	if (g_NGPLoad.report.bOn)
+	{
+		fBelow += L.fReportGap;
+		fBelow += NGP_DrawReport(x, fBelow, w);
+	}
 	if (g_NGPLoad.bChar)
-		NGP_DrawChar(x, py + (ph > 10.0f ? ph : 0.0f) + 12.0f, w);
+		NGP_DrawChar(x, fBelow + 12.0f, w);
 }
 
 static void NGP_DrawTip(float x, float y, float w, float h, DWORD dwNow)

@@ -46,7 +46,9 @@
 #include "Game.h"
 #include "NGPLoadingScreen.h"	// [NGP] NGPlus level loading screen
 #include "NGPKillCam.h"		// [NGP] kill camera: the view camera Lua places
+#include "NGPHold.h"		// [NGP] held AIs placed at the holder's bone
 #include "NGPPhotoMode.h"		// [NGP] photo mode: the player's input held
+#include "NGPCover.h"		// [NGP] cover key
 
 //////////////////////////////////////////////////////////////////////
 CXClient::CXClient() 
@@ -864,6 +866,10 @@ void CXClient::Update()
 		SendUnreliableMsg(XCLIENTMSG_ENTSOFFSYNC,stm);
 	}
 	
+	// [NGP] held AIs at their holders' bones of this frame: every character is
+	// animated by now, ClientStuff:OnUpdate and the render come after (NGPHold.h)
+	NGP_HoldApplyAll(m_pGame);
+
 	if (pEntCam)
 	{
 		CCamera cam=pEntCam->GetCamera();
@@ -2102,7 +2108,80 @@ void CXClient::TriggerAdrenaline(float fValue,XActivationEvent ae)
 }
 
 //////////////////////////////////////////////////////////////////////
-// [NGP] Melee key (default the middle mouse button): the rifle-butt strike
+// [NGP] Heal key (default X): the heal lives in Lua (NGP_Heal_OnKey in
+// ClientStuff.lua, HEAL_SPEC.md), which starts the bandage with a medkit of
+// the backpack or says why it cannot.
+void CXClient::TriggerHeal(float fValue,XActivationEvent ae)
+{
+	HSCRIPTFUNCTION hFunc = m_pScriptSystem->GetFunctionPtr("NGP_Heal_OnKey");
+	if (!hFunc)
+		return;
+	m_pScriptSystem->BeginCall(hFunc);
+	m_pScriptSystem->EndCall();
+	m_pScriptSystem->ReleaseFunc(hFunc);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Vest repair key (default K): the repair lives in Lua
+// (NGP_VestRepair_OnKey in ClientStuff.lua, ARMOR_SPEC.md "The repair key"),
+// which puts a repair kit of the backpack onto the worn vest, timed, or says
+// why it cannot.
+void CXClient::TriggerVestRepair(float fValue,XActivationEvent ae)
+{
+	HSCRIPTFUNCTION hFunc = m_pScriptSystem->GetFunctionPtr("NGP_VestRepair_OnKey");
+	if (!hFunc)
+		return;
+	m_pScriptSystem->BeginCall(hFunc);
+	m_pScriptSystem->EndCall();
+	m_pScriptSystem->ReleaseFunc(hFunc);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Map key (default M): the PDA and its Mission tab, the map, are Lua's
+// (NGP_Map_OnKey in ClientStuff.lua, PDA_SPEC.md section 7). Action maps are off
+// while a menu or the PDA overlay is up, so this only opens it; the PDA closes
+// on the same key itself.
+void CXClient::TriggerMap(float fValue,XActivationEvent ae)
+{
+	HSCRIPTFUNCTION hFunc = m_pScriptSystem->GetFunctionPtr("NGP_Map_OnKey");
+	if (!hFunc)
+		return;
+	m_pScriptSystem->BeginCall(hFunc);
+	m_pScriptSystem->EndCall();
+	m_pScriptSystem->ReleaseFunc(hFunc);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Shoulder key (default C): the third-person camera over the other
+// shoulder; the state lives in Lua (NGP_Shoulder_OnKey in ClientStuff.lua,
+// THIRD_PERSON_SPEC.md), which hands CryGame the new side (section 124).
+void CXClient::TriggerShoulder(float fValue,XActivationEvent ae)
+{
+	HSCRIPTFUNCTION hFunc = m_pScriptSystem->GetFunctionPtr("NGP_Shoulder_OnKey");
+	if (!hFunc)
+		return;
+	m_pScriptSystem->BeginCall(hFunc);
+	m_pScriptSystem->EndCall();
+	m_pScriptSystem->ReleaseFunc(hFunc);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Cover key (default Caps Lock): in third person into cover at the
+// wall the camera looks at, or out of it (NGPCover.h, section 127). The state
+// is CryGame's: the move code reads it every frame.
+void CXClient::TriggerCover(float fValue,XActivationEvent ae)
+{
+	IEntity *pEnt = m_pGame->GetMyPlayer();
+	if (!pEnt || !pEnt->GetContainer())
+		return;
+	CPlayer *pPlayer = NULL;
+	if (!pEnt->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void**)&pPlayer) || !pPlayer)
+		return;
+	NGP_CoverToggle(m_pGame, pPlayer);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Melee key (default V): the rifle-butt strike
 // lives in Lua (NGP_Melee_OnKey in ClientStuff.lua, MELEE_SPEC.md). It
 // returns 1 when the weapon in hand is a melee weapon (the machete): the key
 // then swings it like the fire key, by holding fire for one short moment

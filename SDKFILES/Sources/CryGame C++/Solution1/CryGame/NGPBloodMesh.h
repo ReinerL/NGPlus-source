@@ -12,6 +12,7 @@
 #define NGP_BLOOD_MESH_H
 
 #include <vector>
+#include "NGPBloodRibbonMath.h"
 
 #define NGP_BLOOD_POOL_MAX_VERTS 6000	// a mesh's vertices at most (ushort indices)
 #define NGP_BLOOD_POOL_MAX_TRIS_READ 4096	// an object's triangles in the box at most
@@ -53,6 +54,19 @@ struct SNGPBloodPoolBuild
 	float bmin[3], bmax[3];
 	int nFacing, nOutside, nTerrainTris, nObjects, nObjectTris, nSkipped;
 	bool bFull;
+	// [NGP] a ribbon section (NGPBloodRibbonMath.h, BODY_BLOOD_SPEC.md "The
+	// ribbon"; nStrip 0: the square): its strip's nStrip cross-sections (5
+	// floats each, world: left x, y, right x, y, share along), its start on
+	// the texture and its length on it
+	int nStrip;
+	const float *pStrip;
+	float fStripV0, fStripDV;
+	// [NGP] the strip in a plane frame (a severed piece's smear on any
+	// surface, BODY_BLOOD_SPEC.md "Piece smears"): its x, y along the frame's
+	// u, v, the columns and the lift along its w; false: the world's x, y,
+	// straight up
+	bool bFrame;
+	SNGPRibbonFrame frame;
 };
 
 // A finite vector; one of length 1 (within 1 %); a vector into 3 floats.

@@ -178,6 +178,13 @@ static void NGP_LoadLayoutRead(IScriptSystem *pSS, IScriptObject *pT)
 	L.fObjBox = NGP_LoadNum(pT, "obj_box", 9.0f);
 	L.fObjRowGap = NGP_LoadNum(pT, "obj_row_gap", 2.0f);
 	L.nObjLines = (int)NGP_LoadNum(pT, "obj_lines", 5.0f);
+	L.fReportH = NGP_LoadNum(pT, "report_h", 64.0f);
+	L.fReportHead = NGP_LoadNum(pT, "report_head_font", 10.0f);
+	L.fReportLabel = NGP_LoadNum(pT, "report_label_font", 9.0f);
+	L.fReportValue = NGP_LoadNum(pT, "report_value_font", 16.0f);
+	L.fReportDelta = NGP_LoadNum(pT, "report_delta_font", 9.0f);
+	L.fReportPad = NGP_LoadNum(pT, "report_pad", 8.0f);
+	L.fReportGap = NGP_LoadNum(pT, "report_gap", 6.0f);
 	L.fAnimDtMax = NGP_LoadNum(pT, "anim_dt_max", 50.0f);
 	L.fStallMs = NGP_LoadNum(pT, "stall_log_ms", 250.0f);
 	L.cAccent = NGP_LoadColor(pSS, pT, "col_accent", NGP_Col(0.37f, 0.82f, 0.54f));
@@ -199,6 +206,8 @@ static void NGP_LoadLayoutRead(IScriptSystem *pSS, IScriptObject *pT)
 	L.cObj = NGP_LoadColor(pSS, pT, "col_obj", NGP_Col(0.9f, 0.92f, 0.88f));
 	L.cObjDone = NGP_LoadColor(pSS, pT, "col_obj_done", NGP_Col(0.45f, 0.52f, 0.45f));
 	L.cObjDoneBox = NGP_LoadColor(pSS, pT, "col_obj_done_box", NGP_Col(0.3f, 0.7f, 0.35f));
+	L.cBetter = NGP_LoadColor(pSS, pT, "col_better", NGP_Col(0.47f, 0.88f, 0.59f));
+	L.cWorse = NGP_LoadColor(pSS, pT, "col_worse", NGP_Col(0.91f, 0.43f, 0.35f));
 }
 
 static void NGP_LoadPerksRead(IScriptSystem *pSS, IRenderer *pRenderer, IScriptObject *pInfo)
@@ -275,6 +284,46 @@ static void NGP_LoadObjectivesRead(CXGame *pGame, IScriptObject *pInfo)
 	}
 }
 
+// The previous-level strip: report = { head, level, right, cols = { { label,
+// value, delta, sign } } } (LoadingScreen.lua; none: no strip). Texts are
+// @tokens or literals CryGame translates; the level in capitals like the title.
+static void NGP_LoadReportRead(CXGame *pGame, IScriptObject *pInfo)
+{
+	NGPLoadReport &R = g_NGPLoad.report;
+	R.bOn = false;
+	R.nCols = 0;
+	R.wHead.clear();
+	R.wLevel.clear();
+	R.wRight.clear();
+	IScriptSystem *pSS = pGame->GetScriptSystem();
+	_SmartScriptObject pR(pSS, true);
+	if (!pInfo->GetValue("report", *pR))
+		return;
+	NGP_LoadText(pGame, pR, "head", R.wHead);
+	NGP_LoadText(pGame, pR, "level", R.wLevel);
+	NGP_LoadText(pGame, pR, "right", R.wRight);
+	for (size_t i = 0; i < R.wLevel.size(); i++)
+		R.wLevel[i] = (wchar_t)(UINT_PTR)CharUpperW((LPWSTR)(UINT_PTR)R.wLevel[i]);
+	_SmartScriptObject pList(pSS, true);
+	if (!pR->GetValue("cols", *pList))
+		return;
+	int n = pList->Count();
+	for (int i = 1; i <= n && R.nCols < NGP_LOAD_MAX_REPORT_COLS; i++)
+	{
+		_SmartScriptObject pC(pSS, true);
+		if (!pList->GetAt(i, *pC))
+			continue;
+		NGPLoadReportCol &c = R.aCol[R.nCols];
+		NGP_LoadText(pGame, pC, "label", c.wLabel);
+		NGP_LoadText(pGame, pC, "value", c.wValue);
+		NGP_LoadText(pGame, pC, "delta", c.wDelta);
+		c.nSign = 2;
+		pC->GetValue("sign", c.nSign);
+		R.nCols++;
+	}
+	R.bOn = R.nCols > 0;
+}
+
 // Fills g_NGPLoad from Lua; false when Lua gives no screen (off, error, no data).
 static bool NGP_LoadReadInfo(CXGame *pGame, const char *szLevel)
 {
@@ -337,6 +386,7 @@ static bool NGP_LoadReadInfo(CXGame *pGame, const char *szLevel)
 	NGP_LoadPerksRead(pSS, pRenderer, pInfo);
 	NGP_LoadTipsRead(pGame, pInfo);
 	NGP_LoadObjectivesRead(pGame, pInfo);
+	NGP_LoadReportRead(pGame, pInfo);
 	int nTipFirst = 0;
 	if (pInfo->GetValue("tip_first", nTipFirst) && g_NGPLoad.nTips > 0)
 		g_NGPLoad.nTipFirst = ((nTipFirst - 1) % g_NGPLoad.nTips + g_NGPLoad.nTips) % g_NGPLoad.nTips;
@@ -701,6 +751,9 @@ int NGP_LoadingScriptStats(CXGame *pGame, IFunctionHandler *pH)
 	pT->SetValue("objectives", g_NGPLoad.nObj);
 	pT->SetValue("obj_done", nDone);
 	pT->SetValue("obj_lines", g_NGPLoad.nObjLinesDrawn);
+	// the previous-level strip: its columns, and those the last frame drew
+	pT->SetValue("report", g_NGPLoad.report.bOn ? g_NGPLoad.report.nCols : 0);
+	pT->SetValue("report_drawn", g_NGPLoad.nReportColsDrawn);
 	pT->SetValue("obj", *pObj);
 	return pH->EndFunction(*pT);
 }

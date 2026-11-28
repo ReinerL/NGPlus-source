@@ -36,6 +36,7 @@ static SNGPScorchMark s_aMarks[NGP_SCORCH_MAX];
 static int s_nNextId = 1;
 static ISystem *s_pSystem = NULL;
 static bool s_bCallback = false;
+static bool s_bEditor = false;		// the Sandbox editor: marks never burn
 static int s_nCallbacks = 0;
 static int s_nSubmittedTotal = 0;
 static int s_nLevelLoads = 0;
@@ -365,6 +366,8 @@ bool NGP_ScorchBurn(ISystem *pSystem, int nId, const SNGPScorchBurn &b, SNGPScor
 	I3DEngine *p3D = pSystem ? pSystem->GetI3DEngine() : NULL;
 	if (!m || !p3D)
 		return false;
+	if (s_bEditor)
+		return true;	// nothing burnt (NGP_ScorchInit)
 	float fCore = b.fCore;
 	int nSize = p3D->GetTerrainSize();
 	int n = 0;
@@ -486,9 +489,10 @@ static void NGP_ScorchRender(void *)
 	NGP_BloodPoolRenderCallback();
 }
 
-void NGP_ScorchInit(ISystem *pSystem)
+void NGP_ScorchInit(ISystem *pSystem, bool bEditor)
 {
 	s_pSystem = pSystem;
+	s_bEditor = bEditor;
 	I3DEngine *p3D = pSystem ? pSystem->GetI3DEngine() : NULL;
 	if (!p3D)
 		return;

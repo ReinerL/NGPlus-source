@@ -25,6 +25,12 @@
 //                            are made and the player's shader effects follow
 //                            a change of the weapon in hand; 0 = the next
 //                            pass only (the behaviour before, autotest control)
+//   ngp_wmtl_hd              [NGP] §95 1 = the HD weapon textures: a texture's
+//                            FileHD in the XML instead of its File, and the
+//                            HdOnly slots (parts a preset leaves alone) get
+//                            their HD copy; 0 = the game's textures. A change
+//                            rebuilds the materials like ngp_wmtl_reload.
+//                            Options > Graphics sets it (Lua writes the string)
 //
 // A material the 3D engine knows by the name NGP_Weapons.<name> (the
 // editor's library, or a level that exported it) wins over the XML files,
@@ -64,6 +70,7 @@ struct SNGPWeaponMaterialProbe
 	int nOurs;			// of them, the ones carrying the item the runtime put there
 	int nCgf;			// of them, the ones carrying the model's own CGF material
 	int nTempl;			// of them, the ones whose shader has the template asked for
+	int nHd;			// [NGP] of them, the ones carrying an item built with HD textures
 	char szShader[64];	// the shader of the first of them
 	SNGPWeaponMaterialProbe();
 };

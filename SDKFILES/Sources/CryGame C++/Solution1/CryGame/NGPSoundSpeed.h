@@ -18,6 +18,7 @@
 #ifndef NGP_SOUND_SPEED_H
 #define NGP_SOUND_SPEED_H
 
+#include <windows.h>
 #include "NGPWindowMode.h"
 
 // What a channel is: slowed, kept (played inside NGP_SoundSpeedKeepNext),
@@ -55,5 +56,11 @@ int NGP_SoundSpeedLast(int nKind);
 // The channel's own frequency, its frequency in FMOD now and its kind;
 // false when the handle is not a tracked channel playing its sound.
 bool NGP_SoundSpeedChannel(int nHandle, int *pOwn, int *pNow, int *pKind);
+
+// The import slot of CrySoundSystem.dll's import of pReal from crysound.dll
+// (NULL: none), and a slot written past its page protection. Shared with
+// NGPSoundOcclusion.cpp (section 123).
+void **NGP_SoundFindImport(HMODULE hMod, void *pReal);
+bool NGP_SoundWriteSlot(void **pSlot, void *pValue);
 
 #endif // NGP_SOUND_SPEED_H

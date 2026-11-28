@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "NGPSoundSpeed.h"
+#include "NGPSoundOcclusion.h"
+#include "NGPRoomReverb.h"
 
 // crysound.dll (FMOD 3.61 with the CS_ prefix, F_API = __stdcall). The
 // sample, stream and DSP unit types are opaque here.
@@ -98,7 +100,13 @@ static void NGP_SndStarted(int nHandle, int nKind)
 
 static int __stdcall NGP_HookPlaySoundEx(int nChannel, void *pSample, void *pDsp, signed char bPaused)
 {
-	int nHandle = s_pfnPlaySoundEx(nChannel, pSample, pDsp, bPaused);
+	// [NGP] section 123: a sound heard through walls plays its muffled twin
+	int nLevel = 0;
+	void *pPlay = NGP_SoundOcclusionPick(pSample, &nLevel);
+	int nHandle = s_pfnPlaySoundEx(nChannel, pPlay, pDsp, bPaused);
+	NGP_SoundOcclusionStarted(nHandle, pSample, pPlay, nLevel);
+	// [NGP] section 126: the room reverb follows the voice for its send
+	NGP_RoomReverbStarted(nHandle, pSample, pPlay, NGP_SoundOcclusionPlaying());
 	NGP_SndStarted(nHandle, s_bKeepNext ? NGP_SND_KEPT : NGP_SND_SLOWED);
 	return nHandle;
 }
@@ -152,7 +160,7 @@ static signed char __stdcall NGP_HookSetFrequency(int nChannel, int nFreq)
 }
 
 // The import slot of CrySoundSystem.dll's import of `pReal` from crysound.dll.
-static void **NGP_SndFindImport(HMODULE hMod, void *pReal)
+void **NGP_SoundFindImport(HMODULE hMod, void *pReal)
 {
 	unsigned char *pBase = (unsigned char *)hMod;
 	IMAGE_DOS_HEADER *pDos = (IMAGE_DOS_HEADER *)pBase;
@@ -179,7 +187,7 @@ static void **NGP_SndFindImport(HMODULE hMod, void *pReal)
 	return NULL;
 }
 
-static bool NGP_SndWriteSlot(void **pSlot, void *pValue)
+bool NGP_SoundWriteSlot(void **pSlot, void *pValue)
 {
 	DWORD nOld = 0;
 	if (!VirtualProtect(pSlot, sizeof(void *), PAGE_READWRITE, &nOld))
@@ -220,7 +228,7 @@ bool NGP_SoundSpeedInit(NGP_WindowModeLogFn pfnLog)
 	{
 		NGPSndImport &imp = s_aImports[i];
 		*imp.ppReal = (void *)GetProcAddress(hCS, imp.pszName);
-		imp.pSlot = *imp.ppReal ? NGP_SndFindImport(hSnd, *imp.ppReal) : NULL;
+		imp.pSlot = *imp.ppReal ? NGP_SoundFindImport(hSnd, *imp.ppReal) : NULL;
 		if (!imp.pSlot)
 			nMissing++;
 	}
@@ -248,7 +256,7 @@ bool NGP_SoundSpeedInit(NGP_WindowModeLogFn pfnLog)
 	int nWritten = 0;
 	for (i = 0; i < NGP_SND_IMPORTS; i++)
 	{
-		if (NGP_SndWriteSlot(s_aImports[i].pSlot, s_aImports[i].pHook))
+		if (NGP_SoundWriteSlot(s_aImports[i].pSlot, s_aImports[i].pHook))
 			nWritten++;
 	}
 	s_hSoundSystem = hSnd;
@@ -264,7 +272,7 @@ bool NGP_SoundSpeedInit(NGP_WindowModeLogFn pfnLog)
 	{
 		// whatever went in comes out: the hooks are all or nothing
 		for (i = 0; i < NGP_SND_IMPORTS; i++)
-			NGP_SndWriteSlot(s_aImports[i].pSlot, *s_aImports[i].ppReal);
+			NGP_SoundWriteSlot(s_aImports[i].pSlot, *s_aImports[i].ppReal);
 	}
 	return s_bInstalled;
 }
@@ -277,7 +285,7 @@ void NGP_SoundSpeedShutdown()
 	if (GetModuleHandleA("CrySoundSystem.dll") == s_hSoundSystem)
 	{
 		for (unsigned i = 0; i < NGP_SND_IMPORTS; i++)
-			NGP_SndWriteSlot(s_aImports[i].pSlot, *s_aImports[i].ppReal);
+			NGP_SoundWriteSlot(s_aImports[i].pSlot, *s_aImports[i].ppReal);
 	}
 	s_bInstalled = false;
 }

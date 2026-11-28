@@ -71,25 +71,38 @@
 #include "NGPCrashReport.h"	// [NGP] crash on a small stack (autotest)
 #include "NGPRendererTexture.h"	// [NGP] a thumbnail texture without a Direct3D texture
 #include <IStreamEngine.h>	// [NGP] heap guard test: a stream proxy released on another thread
+#include "NGPAITargetGuard.h"	// [NGP] AI target guard (section 125)
 #include "NGPEnginePatch.h"	// [NGP] runtime fixes of retail engine bugs
 #include "NGPKeyboardLayout.h"	// [NGP] keyboard layout switching (autotest info)
 #include "NGPKeyNames.h"	// [NGP] the layout's code page (autotest info)
 #include "NGPSoundSpeed.h"	// [NGP] sound speed in slow motion
+#include "NGPSoundOcclusion.h"	// [NGP] section 123: muffled sound through walls
+#include "NGPRoomReverb.h"	// [NGP] section 126: room reverb
 #include <tlhelp32.h>	// [NGP] Game:NGPFindModule (install guard)
 #include "NGPDismember.h"	// [NGP] dismemberment: character submeshes
 #include "NGPScorch.h"	// [NGP] burnt ground under vehicle wrecks
 #include "NGPDefaultKeyStrip.h"	// [NGP] default-key brackets out of control hints
 #include "NGPBloodPool.h"	// [NGP] blood pools drawn by NGPlus
 #include "NGPVehicleBlood.h"	// [NGP] blood on vehicles
+#include "NGPFlatTyreMath.h"	// [NGP] flat tyres
+#include "NGPFlatTyre.h"	// [NGP] flat tyres
 #include "NGPDeathTone.h"	// [NGP] death animations: ragdoll tone
 #include "NGPKillCam.h"	// [NGP] kill camera: the view camera Lua places
 #include "NGPPhotoMode.h"	// [NGP] photo mode: the world stopped, a free camera
+#include "NGPThirdPerson.h"	// [NGP] third person: the mode, the shoulder camera
+#include "NGPCover.h"	// [NGP] cover: the mode, the key (tests), the state
 #include "NGPWindowMode.h"	// [NGP] screen mode (desktop size)
 #include "NGPMouseCapture.h"	// [NGP] mouse capture state (screen info)
 #include "NGPWeaponMaterials.h"	// [NGP] weapon material presets
+#include "NGPWeaponModels.h"	// [NGP] section 96 HD weapon models
 #include "NGPDeviceWatch.h"	// [NGP] D3D9 device watch (autotest counters)
 #include "NGPRenderItemCheck.h"	// [NGP] render items of characters skipped (autotest counters)
 #include "NGPLoadingScreen.h"	// [NGP] NGPlus level loading screen
+#include "NGPAISight.h"	// [NGP] Game:NGPAISeesPoint (body discovery)
+#include "NGPHeldWeaponRay.h"	// [NGP] Game:NGPRayHeldWeapon (section 116, weapon knockout)
+#include "NGPAIAim.h"	// [NGP] Game:NGPSetAIAim (the AI aim model, section 104)
+#include "NGPCharDecals.h"	// [NGP] character decals across dismemberment (section 100)
+#include "NGPSaveHeaders.h"	// [NGP] save list: headers from the start of a file, cached (section 115)
 #include <IStatObj.h>	// [NGP] grenade shockwave sphere bounds (NGPSetupShockwave)
 
 //////////////////////////////////////////////////////////////////////
@@ -269,6 +282,17 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,NGPGetEffectParams); // [NGP] grenade shockwave (autotest)
 	REG_FUNC(CScriptObjectGame,NGPSetupHeatHaze); // [NGP] fire heat haze
 	REG_FUNC(CScriptObjectGame,NGPCompareShots); // [NGP] autotest: two screenshots in a rectangle
+	REG_FUNC(CScriptObjectGame,NGPFpBody);       // [NGP] first-person body
+	REG_FUNC(CScriptObjectGame,NGPFpBodyPart);   // [NGP] first-person body
+	REG_FUNC(CScriptObjectGame,NGPFpBodyInfo);   // [NGP] first-person body
+	REG_FUNC(CScriptObjectGame,NGPSetCharViewDist);  // [NGP] character view distance
+	REG_FUNC(CScriptObjectGame,NGPCharViewDistInfo); // [NGP] character view distance
+	REG_FUNC(CScriptObjectGame,NGPSetObjViewDist);   // [NGP] object draw distance (section 120)
+	REG_FUNC(CScriptObjectGame,NGPSetCharLod);       // [NGP] character detail (section 120)
+	REG_FUNC(CScriptObjectGame,NGPObjViewDistInfo);  // [NGP] object draw distance and character detail (section 120)
+	REG_FUNC(CScriptObjectGame,NGPTreeBudget);       // [NGP] tree budget (section 130)
+	REG_FUNC(CScriptObjectGame,NGPVegetSpriteBase);  // [NGP] tree budget (section 130)
+	REG_FUNC(CScriptObjectGame,NGPTreeBudgetInfo);   // [NGP] tree budget (section 130)
 	REG_FUNC(CScriptObjectGame,GetTerrainSize); // [NGP]
 	REG_FUNC(CScriptObjectGame,NGPMakeDir); // [NGP]
 	REG_FUNC(CScriptObjectGame,NGPReadTextFile); // [NGP]
@@ -276,6 +300,7 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,NGPScreenShot); // [NGP] autotest
 	REG_FUNC(CScriptObjectGame,NGPScreenShotPending); // [NGP] autotest
 	REG_FUNC(CScriptObjectGame,NGPSaveThumbnail); // [NGP] save thumbnails
+	REG_FUNC(CScriptObjectGame,NGPProfileThumbnail); // [NGP] save thumbnails of any profile
 	REG_FUNC(CScriptObjectGame,NGPSaveThumbnailPending); // [NGP] save thumbnails
 	REG_FUNC(CScriptObjectGame,NGPDrawSaveThumbnail); // [NGP] save thumbnails
 	REG_FUNC(CScriptObjectGame,NGPUIClick); // [NGP] autotest
@@ -290,6 +315,16 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,NGPFreezeAtRest); // [NGP]
 	REG_FUNC(CScriptObjectGame,NGPGetParticleHitPart); // [NGP]
 	REG_FUNC(CScriptObjectGame,NGPGetBoneTransform); // [NGP]
+	REG_FUNC(CScriptObjectGame,NGPCharDecal); // [NGP] section 100
+	REG_FUNC(CScriptObjectGame,NGPCharDecalReplay); // [NGP] section 100
+	REG_FUNC(CScriptObjectGame,NGPCharDecalCopy); // [NGP] section 100
+	REG_FUNC(CScriptObjectGame,NGPCharDecalForget); // [NGP] section 100
+	REG_FUNC(CScriptObjectGame,NGPIsEditor); // [NGP] section 101
+	REG_FUNC(CScriptObjectGame,NGPCharDecalCount); // [NGP] section 100
+	REG_FUNC(CScriptObjectGame,NGPCharDecalBurst); // [NGP] section 113
+	REG_FUNC(CScriptObjectGame,NGPCharDecalLimit); // [NGP] section 113
+	REG_FUNC(CScriptObjectGame,NGPCharBoneFrame); // [NGP] section 100
+	REG_FUNC(CScriptObjectGame,NGPCharPlaceByBone); // [NGP] section 100
 	REG_FUNC(CScriptObjectGame,NGPCharSubmesh); // [NGP] dismemberment
 	REG_FUNC(CScriptObjectGame,NGPPreloadCharModel); // [NGP] dismemberment
 	REG_FUNC(CScriptObjectGame,NGPCharSubmeshRemove); // [NGP] dismemberment
@@ -309,7 +344,9 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,NGPScorchBurn); // [NGP] burnt ground
 	REG_FUNC(CScriptObjectGame,NGPScorchInfo); // [NGP] burnt ground
 	REG_FUNC(CScriptObjectGame,NGPBloodPoolCreate); // [NGP] blood pools
+	REG_FUNC(CScriptObjectGame,NGPBloodRibbonCreate); // [NGP] the ribbon trail
 	REG_FUNC(CScriptObjectGame,NGPBloodPoolAlpha); // [NGP] blood pools
+	REG_FUNC(CScriptObjectGame,NGPBloodRibbonFade); // [NGP] a piece smear's ends
 	REG_FUNC(CScriptObjectGame,NGPBloodPoolInfo); // [NGP] blood pools
 	REG_FUNC(CScriptObjectGame,NGPSetupBloodSpray); // [NGP] the blood a hit throws
 	REG_FUNC(CScriptObjectGame,NGPVehicleBloodRay); // [NGP] vehicle blood
@@ -318,6 +355,9 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,NGPVehicleBloodRemove); // [NGP] vehicle blood
 	REG_FUNC(CScriptObjectGame,NGPVehicleBloodInfo); // [NGP] vehicle blood
 	REG_FUNC(CScriptObjectGame,NGPVehicleBloodClear); // [NGP] vehicle blood
+	REG_FUNC(CScriptObjectGame,NGPFlatTyre); // [NGP] flat tyres
+	REG_FUNC(CScriptObjectGame,NGPFlatTyreInfo); // [NGP] flat tyres
+	REG_FUNC(CScriptObjectGame,NGPFlatTyreClear); // [NGP] flat tyres
 	REG_FUNC(CScriptObjectGame,NGPRagdollTone); // [NGP] death animations
 	REG_FUNC(CScriptObjectGame,NGPRagdollPush); // [NGP] death animations
 	REG_FUNC(CScriptObjectGame,NGPCharDecalLod); // [NGP] character decals
@@ -327,16 +367,23 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,NGPReleaseBulletSnapshot); // [NGP] ballistics V2
 	REG_FUNC(CScriptObjectGame,NGPClearBulletSnapshots);  // [NGP] ballistics V2 (level-transition leak guard)
 	REG_FUNC(CScriptObjectGame,NGPRayCast);               // [NGP] ballistics V2
+	REG_FUNC(CScriptObjectGame,NGPRayHeldWeapon);         // [NGP] section 116: a shot at the gun in a character's hands
+	REG_FUNC(CScriptObjectGame,NGPAISeesPoint);           // [NGP] body discovery: the AI's sight ray
+	REG_FUNC(CScriptObjectGame,NGPLoadingSave);           // [NGP] saved bodies: a Dead state entered by a save's load
 	REG_FUNC(CScriptObjectGame,NGPApplyBulletHit);        // [NGP] ballistics V2
 	REG_FUNC(CScriptObjectGame,NGPSetEntityRotFromDir);   // [NGP] ballistics V2 (orientation, gimbal-lock-free)
 	REG_FUNC(CScriptObjectGame,NGPGetCameraForward);      // [NGP] sniper predictor (camera-axis aim vector)
 	REG_FUNC(CScriptObjectGame,NGPGetWeaponBaseParams);   // [NGP] weapon tiers: class base params
 	REG_FUNC(CScriptObjectGame,NGPWorldToScreen);         // [NGP] sniper predictor (world pos -> HUD virtual 800x600)
 	REG_FUNC(CScriptObjectGame,NGPGetPhysInfo);           // [NGP] pickup buoyancy tuning (mass, hull volume, submerged fraction)
+	REG_FUNC(CScriptObjectGame,NGPLivingInfo);            // [NGP] what holds a living character up (the log of AIs in the air)
 	REG_FUNC(CScriptObjectGame,NGPHeapCheck);             // [NGP] CrySystem free-list watchdog (autotest)
 	REG_FUNC(CScriptObjectGame,NGPHeapGuard);             // [NGP] heap guard state and counters (autotest)
 	REG_FUNC(CScriptObjectGame,NGPHeapGuardTest);         // [NGP] -DEVMODE heap guard tests (autotest)
 	REG_FUNC(CScriptObjectGame,NGPEnginePatched);         // [NGP] Cry3DEngine loop fix in place (autotest)
+	REG_FUNC(CScriptObjectGame,NGPPhysicsPatched);        // [NGP] CryPhysics fan bound in place (autotest)
+	REG_FUNC(CScriptObjectGame,NGPAITargetGuard);         // [NGP] AI target guard state (autotest, section 125)
+	REG_FUNC(CScriptObjectGame,NGPAITargetGuardTest);     // [NGP] a stale AI target planted (autotest, -DEVMODE)
 	REG_FUNC(CScriptObjectGame,NGPKeyboardLayout);        // [NGP] keyboard layout and its switches (autotest)
 	REG_FUNC(CScriptObjectGame,NGPCrashTest);             // [NGP] -DEVMODE crash on purpose (autotest)
 	REG_FUNC(CScriptObjectGame,NGPHoldFire);              // [NGP] -DEVMODE fire key hold (autotest)
@@ -345,6 +392,7 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,NGPTriggerFireMode);       // [NGP] -DEVMODE fire mode key press (autotest)
 	REG_FUNC(CScriptObjectGame,NGPTriggerAction);         // [NGP] -DEVMODE press of any action's key (autotest)
 	REG_FUNC(CScriptObjectGame,NGPRealTime);              // [NGP] real-time clock no level load resets
+	REG_FUNC(CScriptObjectGame,NGPSaveHeaderStats);       // [NGP] save list header reads (menu_clicks suite, section 115)
 	REG_FUNC(CScriptObjectGame,NGPWriteHudStringF);       // [NGP] HUD text at float coordinates (HUD sway)
 	REG_FUNC(CScriptObjectGame,NGPHudStripDefaultKey);    // [NGP] HUD text without "(Default G)" (bottom-left messages)
 	REG_FUNC(CScriptObjectGame,NGPSetTimeScale);          // [NGP] slow motion (Adrenaline perk)
@@ -353,6 +401,12 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,NGPViewCamera);            // [NGP] kill camera state (autotest)
 	REG_FUNC(CScriptObjectGame,NGPSetPlayerThirdPerson);  // [NGP] kill camera: the player's body in third person
 	REG_FUNC(CScriptObjectGame,NGPGetPlayerEye);          // [NGP] kill camera: the player's eye (a dead one's head)
+	REG_FUNC(CScriptObjectGame,NGPThirdPerson);           // [NGP] third person: the mode and its camera numbers
+	REG_FUNC(CScriptObjectGame,NGPThirdPersonView);       // [NGP] third person: the view switched without the gates
+	REG_FUNC(CScriptObjectGame,NGPThirdPersonInfo);       // [NGP] third person: the last camera (tests)
+	REG_FUNC(CScriptObjectGame,NGPCover);                 // [NGP] cover: the mode and its numbers
+	REG_FUNC(CScriptObjectGame,NGPCoverToggle);           // [NGP] cover: the key's toggle (tests)
+	REG_FUNC(CScriptObjectGame,NGPCoverInfo);             // [NGP] cover: the state (tests)
 	REG_FUNC(CScriptObjectGame,NGPPhotoMode);             // [NGP] photo mode on / off
 	REG_FUNC(CScriptObjectGame,NGPPhotoState);            // [NGP] photo mode: the phase and the start view
 	REG_FUNC(CScriptObjectGame,NGPPhotoPhase);            // [NGP] photo mode: the phase alone (every HUD frame)
@@ -362,6 +416,7 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,NGPPhotoBody);             // [NGP] photo mode: the body shown / hidden
 	REG_FUNC(CScriptObjectGame,NGPMouseDelta);            // [NGP] this frame's mouse deltas
 	REG_FUNC(CScriptObjectGame,NGPSetEnemyBullets);       // [NGP] AI shots as bullets (Adrenaline perk)
+	REG_FUNC(CScriptObjectGame,NGPSetAIAim);              // [NGP] the AI aim model's numbers (section 104)
 	REG_FUNC(CScriptObjectGame,NGPSetSoundSpeed);         // [NGP] sound speed in slow motion (Adrenaline perk)
 	REG_FUNC(CScriptObjectGame,NGPSetPlayerSpeed);        // [NGP] the player's speed in slow motion (Adrenaline perk)
 	REG_FUNC(CScriptObjectGame,NGPPlayerSpeedMul);        // [NGP] the player's movement multiplier this frame (autotest)
@@ -369,10 +424,20 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,NGPPlayerAim);             // [NGP] the player's aim multipliers and accuracy accumulator (autotest)
 	REG_FUNC(CScriptObjectGame,NGPSetPlayerInaccuracy);   // [NGP] -DEVMODE the player's accuracy accumulator (autotest)
 	REG_FUNC(CScriptObjectGame,NGPPlaySoundKept);         // [NGP] a sound kept at its speed (Adrenaline heartbeat)
+	REG_FUNC(CScriptObjectGame,NGPPlaySoundFrom);         // [NGP] a sound played from an offset (talk lines heard late)
 	REG_FUNC(CScriptObjectGame,NGPSoundInfo);             // [NGP] sound speed state (autotest)
 	REG_FUNC(CScriptObjectGame,NGPSoundChannel);          // [NGP] a channel's frequencies (autotest)
 	REG_FUNC(CScriptObjectGame,NGPLoadMusic);             // [NGP] -DEVMODE music library load (autotest)
+	REG_FUNC(CScriptObjectGame,NGPSetSoundOcclusion);     // [NGP] section 123: muffled sound settings (Config)
+	REG_FUNC(CScriptObjectGame,NGPSoundOcclusionInfo);    // [NGP] section 123: state (autotest)
+	REG_FUNC(CScriptObjectGame,NGPSoundOcclusionQuery);   // [NGP] section 123: the level of a point (autotest)
+	REG_FUNC(CScriptObjectGame,NGPSoundOcclusionChannel); // [NGP] section 123: a channel's level (autotest)
+	REG_FUNC(CScriptObjectGame,NGPSetRoomReverb);         // [NGP] section 126: room reverb settings
+	REG_FUNC(CScriptObjectGame,NGPRoomReverbInfo);        // [NGP] section 126: room reverb state (autotests)
 	REG_FUNC(CScriptObjectGame,NGPWeaponMaterialSlots);   // [NGP] weapon material presets (autotest)
+	REG_FUNC(CScriptObjectGame,NGPWeaponModelPath);       // [NGP] section 96 HD weapon models (pickups)
+	REG_FUNC(CScriptObjectGame,NGPWeaponModelHD);         // [NGP] section 96 HD weapon models (ADS poses)
+	REG_FUNC(CScriptObjectGame,NGPWeaponModelSet);        // [NGP] section 96 which HD set a class's model is from
 	REG_FUNC(CScriptObjectGame,NGPWeaponMaterialProbe);   // [NGP] -DEVMODE one weapon model's slots (autotest)
 	REG_FUNC(CScriptObjectGame,NGPResetSurfaces);         // [NGP] -DEVMODE surface manager reset (autotest)
 	REG_FUNC(CScriptObjectGame,NGPGetFireGeometry);       // [NGP] sniper predictor (vanilla fire pos + angles incl. shake)
@@ -447,6 +512,11 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,GetCameraFov);
 	REG_FUNC(CScriptObjectGame,NGPHorPlusFov);           // [NGP] Hor+ FOV for this screen
 	REG_FUNC(CScriptObjectGame,NGPFindModule);           // [NGP] a loaded module by name (install guard)
+	REG_FUNC(CScriptObjectGame,NGPEntityShadowMaps);     // [NGP] a pickup's sun shadow (ERF_CASTSHADOWMAPS alone)
+	REG_FUNC(CScriptObjectGame,NGPShadowBodiesNear);     // [NGP] body shadows: the bodies round a point
+	REG_FUNC(CScriptObjectGame,NGPShadowVolume);         // [NGP] body shadows: ERF_CASTSHADOWVOLUME set / taken back
+	REG_FUNC(CScriptObjectGame,NGPShadowVolumeForget);   // [NGP] body shadows: the record dropped
+	REG_FUNC(CScriptObjectGame,NGPFlashlightShadow);     // [NGP] body shadows: the flashlight casts stencil shadows
 	REG_FUNC(CScriptObjectGame,ApplyStormToEnvironment);
 	REG_FUNC(CScriptObjectGame,CreateExplosion);
 	REG_FUNC(CScriptObjectGame,DrawLabel);
@@ -2519,18 +2589,44 @@ int CScriptObjectGame::NGPIconStudioRelease(IFunctionHandler *pH)
 
 int CScriptObjectGame::NGPSaveThumbnail(IFunctionHandler *pH)
 {
+	return NGPLoadThumbnail(pH, false);
+}
+
+// [NGP] Profiles screen: Game:NGPProfileThumbnail(profile, name [, slot]) is
+// NGPSaveThumbnail for a save in the folder of `profile` (any valid profile
+// name, not only the active one): the newest save's picture of each profile.
+// An older CryGame.dll has no such function, so the screen asks for it by
+// name (nil there) instead of passing a third argument an old binding would
+// ignore and answer with the active profile's picture of the same name.
+int CScriptObjectGame::NGPProfileThumbnail(IFunctionHandler *pH)
+{
+	return NGPLoadThumbnail(pH, true);
+}
+
+int CScriptObjectGame::NGPLoadThumbnail(IFunctionHandler *pH, bool bProfileArg)
+{
 	IRenderer *pRenderer = m_pSystem->GetIRenderer();
 	if (!m_pGame || !pRenderer)
 		return pH->EndFunctionNull();
 
+	// the arguments: [profile,] name [, slot]
+	const int nFirst = bProfileArg ? 2 : 1;
+	const char *pszProfile = NULL;
+	if (bProfileArg)
+	{
+		if (pH->GetParamCount() >= 1)
+			pH->GetParam(1, pszProfile);
+		if (!pszProfile || !NGP_IsValidProfileName(pszProfile))
+			return pH->EndFunctionNull();
+	}
 	const char *pszName = NULL;
-	if (pH->GetParamCount() >= 1)
-		pH->GetParam(1, pszName);
+	if (pH->GetParamCount() >= nFirst)
+		pH->GetParam(nFirst, pszName);
 	if (!pszName || !pszName[0])
 		return pH->EndFunctionNull();
 	int nSlot = 0;
-	if (pH->GetParamCount() >= 2 && pH->GetParamType(2) == svtNumber)
-		pH->GetParam(2, nSlot);
+	if (pH->GetParamCount() >= nFirst + 1 && pH->GetParamType(nFirst + 1) == svtNumber)
+		pH->GetParam(nFirst + 1, nSlot);
 	if (nSlot < 0 || nSlot >= CXGame::NGP_THUMB_SLOTS)
 		return pH->EndFunctionNull();
 	// Save names are [A-Za-z0-9_] (SaveName in GameLoading.cpp).
@@ -2540,7 +2636,9 @@ int CScriptObjectGame::NGPSaveThumbnail(IFunctionHandler *pH)
 			return pH->EndFunctionNull();
 	}
 	string sProfile = "default";
-	if (m_pGame->g_playerprofile && m_pGame->g_playerprofile->GetString() && NGP_IsValidProfileName(m_pGame->g_playerprofile->GetString()))
+	if (bProfileArg)
+		sProfile = pszProfile;
+	else if (m_pGame->g_playerprofile && m_pGame->g_playerprofile->GetString() && NGP_IsValidProfileName(m_pGame->g_playerprofile->GetString()))
 		sProfile = m_pGame->g_playerprofile->GetString();
 	string sFile = "Mods/FarCryNGPlus/profiles/" + sProfile + "/savegames/" + pszName + ".tga";
 
@@ -2996,6 +3094,19 @@ int CScriptObjectGame::NGPGetBoneTransform(IFunctionHandler *pH)
 	// transform from those.
 	Vec3 charPos = pTarget->GetPos();
 	Vec3 charAng = pTarget->GetAngles();
+	// [NGP] a third argument 1: the angles the character is drawn with, as
+	// CPlayer::OnDraw places it (a living player's or AI's m_vCharacterAngles:
+	// no look pitch; a dead one's yaw), not the entity's (a player's carry his
+	// look pitch) (CRYGAME_DLL_SPEC section 90, suite big_grab_kick)
+	if (pH->GetParamCount() >= 3)
+	{
+		int nDrawn = 0;
+		pH->GetParam(3, nDrawn);
+		CPlayer *pPlayer = NULL;
+		if (nDrawn == 1 && pTarget->GetContainer()
+			&& pTarget->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pPlayer) && pPlayer)
+			charAng = pPlayer->IsAlive() ? pPlayer->m_vCharacterAngles : Vec3(0, 0, charAng.z);
+	}
 	Matrix44 charM = Matrix34::CreateRotationXYZ(Deg2Rad(charAng), charPos);
 	charM = GetTransposed44(charM);  // vanilla convention — translation now in row 3
 
@@ -3478,11 +3589,21 @@ int CScriptObjectGame::NGPScorchInfo(IFunctionHandler *pH)
 // hit with the mod shader.
 //
 //   Game:NGPBloodPoolCreate(entId, { x, y, z, dx, dy, dz, width, angle, probe, up, down, min_up, min_face, lift,
-//       grow_time, sun_probe, draw, texture, shader })
+//       grow_time, age, sun_probe, draw, texture, shader })
 //     -> { verts, tris, x, y, z, nx, ny, nz, sun [, indoor] } or { error }, both with
 //     { terrain_tris, objects, object_tris, skipped, facing, outside [, full] [, terrain] }: the centre ray from
 //     x, y, z along dx, dy, dz (straight down by default); the entity moves to where it hit; opacity 1, growing
 //     over grow_time
+//   Game:NGPBloodRibbonCreate(entId, desc + { strip = { lx, ly, rx, ry, along, ... }, v0, dv [, frame] })
+//     -> as NGPBloodPoolCreate: a section of a dragged body's ribbon trail (BODY_BLOOD_SPEC "The ribbon"),
+//     the surfaces under the centre ray's plane cut to the strip's quads, each vertex's place in its colour,
+//     the section's start and length on the texture in the custom data; { error = "bad strip" } for a strip
+//     of fewer than 2 or more than NGP_RIBBON_MAX_CROSS cross-sections or with a value out of range.
+//     frame = { ox, oy, oz, ux, uy, uz, vx, vy, vz }: the strip's x, y along u, v from o, the columns and
+//     the lift along u x v (a severed piece's smear on a wall or any surface, BODY_BLOOD_SPEC "Piece
+//     smears"); { error = "bad frame" } for other than 9 numbers, axes not of length 1 or not at right angles
+//     fade_in, fade_out: the shares of the section over which its start / end fade (a smear run's ends)
+//   Game:NGPBloodRibbonFade(entId, fade_in, fade_out) -> 1 / nil: those set after the section was laid
 //   Game:NGPBloodPoolAlpha(entId, alpha) -> 1 / nil
 //   Game:NGPBloodPoolInfo(entId) -> { alpha, grow, verts, tris, submitted, sun, lamp, ambient } or nil
 //     (submitted: frames drawn)
@@ -3490,6 +3611,16 @@ int CScriptObjectGame::NGPScorchInfo(IFunctionHandler *pH)
 //////////////////////////////////////////////////////////////////////
 
 int CScriptObjectGame::NGPBloodPoolCreate(IFunctionHandler *pH)
+{
+	return NGPBloodPoolCreateWith(pH, false);
+}
+
+int CScriptObjectGame::NGPBloodRibbonCreate(IFunctionHandler *pH)
+{
+	return NGPBloodPoolCreateWith(pH, true);
+}
+
+int CScriptObjectGame::NGPBloodPoolCreateWith(IFunctionHandler *pH, bool bRibbon)
 {
 	int entId = 0;
 	_SmartScriptObject pCfg(m_pScriptSystem, true);
@@ -3531,6 +3662,10 @@ int CScriptObjectGame::NGPBloodPoolCreate(IFunctionHandler *pH)
 	int nCookie = 0;
 	pCfg->GetUDValue("texture", d.nTexture, nCookie);
 	pCfg->GetValue("grow_time", d.fGrowTime);
+	// [NGP] a pool laid again from a save: how old it was (its clock starts that long ago)
+	pCfg->GetValue("age", d.fAge);
+	if (!(d.fAge >= 0 && d.fAge < 1.0e7f))
+		d.fAge = 0;
 	pCfg->GetValue("sun_probe", d.fSunProbe);
 	// a pool that flows (BLOOD_POOLS_SPEC "Flow"): downhill on a slope, its
 	// drips over an edge
@@ -3571,6 +3706,48 @@ int CScriptObjectGame::NGPBloodPoolCreate(IFunctionHandler *pH)
 	pCfg->GetValue("draw", d.nDraw);
 	if (d.nDraw < 1 || d.nDraw > 3)
 		d.nDraw = 3;
+	// [NGP] a ribbon section (BloodRibbon.lua): its strip, 5 numbers a
+	// cross-section, and its place on the texture; NGP_BloodPoolCreate checks them
+	if (bRibbon)
+	{
+		_SmartScriptObject pStrip(m_pScriptSystem, true);
+		int nNums = 0;
+		if (pCfg->GetValue("strip", *pStrip))
+		{
+			while (nNums < NGP_RIBBON_MAX_CROSS * 5 && pStrip->GetAt(nNums + 1, d.afStrip[nNums]))
+				nNums++;
+			float fMore = 0;
+			if (nNums == NGP_RIBBON_MAX_CROSS * 5 && pStrip->GetAt(nNums + 1, fMore))
+				nNums = -1;
+		}
+		if (nNums < 10 || (nNums / 5) * 5 != nNums)
+		{
+			pRes->SetValue("error", "bad strip");
+			return pH->EndFunction(*pRes);
+		}
+		d.nStrip = nNums / 5;
+		pCfg->GetValue("v0", d.fStripV0);
+		pCfg->GetValue("dv", d.fStripDV);
+		// [NGP] the ends of a severed piece's smear run fade (shares of the section)
+		pCfg->GetValue("fade_in", d.fFadeIn);
+		pCfg->GetValue("fade_out", d.fFadeOut);
+		// [NGP] a severed piece's smear (BODY_BLOOD_SPEC.md "Piece smears"):
+		// the strip in a plane frame, 9 numbers (origin, u, v)
+		_SmartScriptObject pFrame(m_pScriptSystem, true);
+		if (pCfg->GetValue("frame", *pFrame))
+		{
+			int nF = 0;
+			while (nF < 9 && pFrame->GetAt(nF + 1, d.afFrame[nF]))
+				nF++;
+			float fMore = 0;
+			if (nF != 9 || pFrame->GetAt(10, fMore))
+			{
+				pRes->SetValue("error", "bad frame");
+				return pH->EndFunction(*pRes);
+			}
+			d.nFrame = 1;
+		}
+	}
 	SNGPBloodPoolMade made;
 	NGP_BloodPoolCreate(m_pSystem, entId, d, made);
 	// where the mesh came from and what was left out, made or not (the
@@ -3632,6 +3809,21 @@ int CScriptObjectGame::NGPBloodPoolCreate(IFunctionHandler *pH)
 	if (made.bIndoor)
 		pRes->SetValue("indoor", 1);
 	return pH->EndFunction(*pRes);
+}
+
+// [NGP] Game:NGPBloodRibbonFade(entId, fade_in, fade_out) -> 1 / nil: the
+// fade of a ribbon section's start and end (shares of it, 0 .. 1), set after
+// it was laid (a severed piece's smear run ended, BODY_BLOOD_SPEC.md "Piece
+// smears").
+int CScriptObjectGame::NGPBloodRibbonFade(IFunctionHandler *pH)
+{
+	int entId = 0;
+	float fIn = 0, fOut = 0;
+	if (pH->GetParamCount() < 3 || !pH->GetParam(1, entId) || !pH->GetParam(2, fIn) || !pH->GetParam(3, fOut))
+		return pH->EndFunctionNull();
+	if (!NGP_BloodRibbonFade(m_pSystem, entId, fIn, fOut))
+		return pH->EndFunctionNull();
+	return pH->EndFunction(1);
 }
 
 int CScriptObjectGame::NGPBloodPoolAlpha(IFunctionHandler *pH)
@@ -3762,6 +3954,111 @@ int CScriptObjectGame::NGPBloodPoolInfo(IFunctionHandler *pH)
 	pTable->SetValue("pools", nPools);
 	pTable->SetValue("submitted", nSubmitted);
 	return pH->EndFunction(*pTable);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Flat tyres that turn (NGPFlatTyre.cpp, CRYGAME_DLL_SPEC section
+// 119, TYRES_SPEC "The look"): a punctured wheel drawn by the wheel's
+// "cloth" model in a slot of its own, which takes the real wheel slot's place
+// and the flat shape for the turned wheel every frame.
+//
+//   Game:NGPFlatTyre(vehicleId, wheelSlot, slot, share, tread_min, rim_rubber, top_collapse, spread, bulge
+//       [, wheel, ground_rate, load_rate])
+//     -> 1, or why not (a string): wheelSlot is the wheel's own slot (the physics' part id), wheel its index
+//     among the physics' wheels (its ground contact; -1 or none: always squashed along the car's down),
+//     ground_rate / load_rate (1/s) how fast the shape follows a new ground and goes round off it, slot the one its
+//     model is loaded into, share 0..1 how flat it is; slot -1 removes it (the slot lets go of the model: freed)
+//   Game:NGPFlatTyreInfo(vehicleId, wheelSlot) -> { share, slot, verts, inds, format, normals, tangents, taken,
+//     updates, skipped, dx, dy, dz, r0, rim, bytes, load, contact, ground, nx, ny, nz, state } or nil;
+//     Game:NGPFlatTyreInfo() -> { tyres, updates }
+//   Game:NGPFlatTyreClear() -> 1
+//////////////////////////////////////////////////////////////////////
+
+int CScriptObjectGame::NGPFlatTyre(IFunctionHandler *pH)
+{
+	int nEntity = 0, nRealSlot = 0, nSlot = -1;
+	float fShare = 0;
+	SNGPFlatTyreParams p;
+	p.fTreadMin = 0.97f;
+	p.fRimRubber = 0.10f;
+	p.fTopCollapse = 0.22f;
+	p.fSpread = 0.30f;
+	p.fBulge = 0.14f;
+	if (pH->GetParamCount() < 4 || !pH->GetParam(1, nEntity) || !pH->GetParam(2, nRealSlot) || !pH->GetParam(3, nSlot)
+		|| !pH->GetParam(4, fShare))
+		return pH->EndFunction("bad arguments");
+	if (pH->GetParamCount() >= 9)
+	{
+		pH->GetParam(5, p.fTreadMin);
+		pH->GetParam(6, p.fRimRubber);
+		pH->GetParam(7, p.fTopCollapse);
+		pH->GetParam(8, p.fSpread);
+		pH->GetParam(9, p.fBulge);
+	}
+	int nWheel = -1;
+	float fGroundRate = 12.0f, fLoadRate = 6.0f;
+	if (pH->GetParamCount() >= 10)
+		pH->GetParam(10, nWheel);
+	if (pH->GetParamCount() >= 12)
+	{
+		pH->GetParam(11, fGroundRate);
+		pH->GetParam(12, fLoadRate);
+	}
+	const char *pszError = NULL;
+	if (!NGP_FlatTyreSet(m_pSystem, nEntity, nRealSlot, nWheel, nSlot, fShare, p, fGroundRate, fLoadRate, &pszError))
+		return pH->EndFunction(pszError ? pszError : "failed");
+	return pH->EndFunction(1);
+}
+
+int CScriptObjectGame::NGPFlatTyreInfo(IFunctionHandler *pH)
+{
+	_SmartScriptObject pTable(m_pScriptSystem);
+	if (pH->GetParamCount() < 2)
+	{
+		int nTyres = 0, nUpdates = 0;
+		NGP_FlatTyreStats(nTyres, nUpdates);
+		pTable->SetValue("tyres", nTyres);
+		pTable->SetValue("updates", nUpdates);
+		return pH->EndFunction(*pTable);
+	}
+	int nEntity = 0, nRealSlot = 0;
+	SNGPFlatTyreInfo info;
+	if (!pH->GetParam(1, nEntity) || !pH->GetParam(2, nRealSlot) || !NGP_FlatTyreInfo(nEntity, nRealSlot, info))
+		return pH->EndFunctionNull();
+	pTable->SetValue("share", info.fShare);
+	pTable->SetValue("slot", info.nSlot);
+	pTable->SetValue("verts", info.nVerts);
+	pTable->SetValue("inds", info.nInds);
+	pTable->SetValue("format", info.nFormat);
+	if (info.bNormals)
+		pTable->SetValue("normals", 1);
+	if (info.bTangents)
+		pTable->SetValue("tangents", 1);
+	pTable->SetValue("taken", info.nTaken);
+	pTable->SetValue("updates", info.nUpdates);
+	pTable->SetValue("skipped", info.nSkipped);
+	pTable->SetValue("dx", info.afDown[0]);
+	pTable->SetValue("dy", info.afDown[1]);
+	pTable->SetValue("dz", info.afDown[2]);
+	pTable->SetValue("r0", info.fR0);
+	pTable->SetValue("rim", info.fRim);
+	pTable->SetValue("bytes", info.nBytes);
+	pTable->SetValue("load", info.fLoad);
+	if (info.bContact)
+		pTable->SetValue("contact", 1);
+	if (info.bGround)
+		pTable->SetValue("ground", 1);
+	pTable->SetValue("nx", info.afGroundN[0]);
+	pTable->SetValue("ny", info.afGroundN[1]);
+	pTable->SetValue("nz", info.afGroundN[2]);
+	pTable->SetValue("state", info.pszState ? info.pszState : "");
+	return pH->EndFunction(*pTable);
+}
+
+int CScriptObjectGame::NGPFlatTyreClear(IFunctionHandler *pH)
+{
+	NGP_FlatTyresClear();
+	return pH->EndFunction(1);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -4963,73 +5260,40 @@ int CScriptObjectGame::GetSaveGameList(IFunctionHandler *pH)
 
 		string szSaveFilename = szSaveGameDir + sFindData.name;
 
-		CDefaultStreamAllocator sa;
-		CStream stm(300, &sa); 
+		// [NGP] The header from the cache while the file is unchanged, else
+		// from the first bytes of the file; no longer the whole file inflated
+		// on every call (0.7 s for 151 saves, section 115). Logged when read.
+		SNGPSaveHeader hdr;
+		bool bRead = false;
+		NGP_GetSaveHeader(m_pSystem, szSaveFilename.c_str(), sFindData.size, sFindData.time_write, hdr, bRead);
 
-		int bitslen = m_pSystem->GetCompressedFileSize((char *)szSaveFilename.c_str());
-
-		if (bitslen)
+		if (hdr.iStatus == NGP_SAVEHDR_OK)
 		{
-			stm.Resize(bitslen);
+			if (bRead)
+				m_pSystem->GetILog()->Log("\tfound savegame: %s", sFindData.name);
 
-			int bitsread = m_pSystem->ReadCompressedFile((char *)szSaveFilename.c_str(), stm.GetPtr(), stm.GetAllocatedSize());
+			SFoundSaveGame Save;
 
-			if (bitsread)
-			{
-				stm.SetSize(bitsread);
+			Save.iYear = hdr.iYear;
+			Save.iMonth = hdr.iMonth;
+			Save.iDay = hdr.iDay;
+			Save.iHour = hdr.iHour;
+			Save.iMinute = hdr.iMinute;
+			Save.iSecond = hdr.iSecond;
+			Save.szFileName = sFindData.name;
+			Save.szLevel = hdr.sLevel;
+			Save.szMission = hdr.sMission;
 
-				string szMagic;
-				int iVersion;
-
-				stm.Read(szMagic);
-				stm.Read(iVersion);
-
-				if ((szMagic == SAVEMAGIC))
-				{
-					m_pSystem->GetILog()->Log("\tfound savegame: %s", sFindData.name);
-
-					string szLevelName;
-					string szMissionName;
-
-					stm.Read(szLevelName);
-					stm.Read(szMissionName);
-
-					unsigned char bHour, bMinute, bSecond, bDay, bMonth;
-					unsigned short wYear;
-					stm.Read(bHour);	// hour
-					stm.Read(bMinute);	// minute
-					stm.Read(bSecond);	// minute
-					stm.Read(bDay);	// day
-					stm.Read(bMonth);	// month
-					stm.Read(wYear);	// year
-
-					SFoundSaveGame Save;
-
-					Save.iYear = (int)wYear;
-					Save.iMonth = (int)bMonth;
-					Save.iDay = (int)bDay;
-					Save.iHour = (int)bHour;
-					Save.iMinute = (int)bMinute;
-					Save.iSecond = (int)bSecond;
-					Save.szFileName = sFindData.name;
-					Save.szLevel = szLevelName;
-					Save.szMission = szMissionName;
-
-					vSaveList.push_back(Save);
-				}
-				else
-				{
-					m_pSystem->GetILog()->Log("\tfound savegame: %s $4wrong version", sFindData.name);
-				}
-			}
-			else
-			{
-				m_pSystem->GetILog()->Log("\tfound savegame: %s $4failed to read", sFindData.name);
-			}
+			vSaveList.push_back(Save);
 		}
-		else
+		else if (bRead)
 		{
-			m_pSystem->GetILog()->Log("\tfound savegame: %s $4zero length", sFindData.name);
+			if (hdr.iStatus == NGP_SAVEHDR_WRONG)
+				m_pSystem->GetILog()->Log("\tfound savegame: %s $4wrong version", sFindData.name);
+			else if (hdr.iStatus == NGP_SAVEHDR_EMPTY)
+				m_pSystem->GetILog()->Log("\tfound savegame: %s $4zero length", sFindData.name);
+			else
+				m_pSystem->GetILog()->Log("\tfound savegame: %s $4failed to read", sFindData.name);
 		}
 	} while (_findnext64(hEnumFile, &sFindData) != -1);
 
@@ -5250,6 +5514,31 @@ int CScriptObjectGame::NGPFindModule(IFunctionHandler *pH)
 		&& (szFound[nDir] == '\\' || szFound[nDir] == '/'))
 		return pH->EndFunction(szFound + nDir + 1);
 	return pH->EndFunction(szFound);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Game:NGPEntityShadowMaps(entId, on): sets (on ~= 0) or clears the
+// render flag ERF_CASTSHADOWMAPS of the entity, and nothing else. The sun
+// then draws the entity into its own small shadow map and the shadow falls
+// on the terrain and on receivers (Cry3DEngine ObjManDrawEntity.cpp). The
+// Lua `entity:RenderShadow` sets four flags at once, among them
+// ERF_CASTSHADOWVOLUME: the stencil path of a static model builds its edge
+// connectivity on first use and frees the model's source triangles
+// (CStatObj::RenderShadowVolumes), which a pickup must not pay for.
+// Returns 1; nil without an entity. Used by PickupShadow.lua
+// (PICKUP_SPEC "Shadow", CRYGAME_DLL_SPEC section 121).
+int CScriptObjectGame::NGPEntityShadowMaps(IFunctionHandler *pH)
+{
+	int entId = 0, nOn = 0;
+	if (pH->GetParamCount() < 2 || !pH->GetParam(1, entId) || !pH->GetParam(2, nOn))
+		return pH->EndFunctionNull();
+	if (!m_pSystem)
+		return pH->EndFunctionNull();
+	IEntity *pEnt = m_pSystem->GetIEntitySystem()->GetEntity((EntityId)entId);
+	if (!pEnt)
+		return pH->EndFunctionNull();
+	pEnt->SetRndFlags(ERF_CASTSHADOWMAPS, nOn != 0);
+	return pH->EndFunction(1);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -6449,6 +6738,58 @@ int CScriptObjectGame::NGPClearBulletSnapshots(IFunctionHandler *pH)
 }
 
 //////////////////////////////////////////////////////////////////////
+// [NGP] Game:NGPLoadingSave() -> 1 while CXGame loads a save (the entities
+// are spawned and their scripts put into their saved states), nil
+// otherwise. A body's Dead state entered then is a saved body's, not a
+// death (BODY_DISCOVERY_SPEC.md "Saves", CRYGAME_DLL_SPEC.md section 93).
+int CScriptObjectGame::NGPLoadingSave(IFunctionHandler *pH)
+{
+	if (m_pGame && m_pGame->IsLoadingLevelFromFile())
+		return pH->EndFunction(1);
+	return pH->EndFunctionNull();
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Game:NGPAISeesPoint(fx, fy, fz, tx, ty, tz, skipId, targetId) -> 1
+// when an AI at f sees the point t by the AI's own rules (foliage and the
+// level's occlusion planes hide it, NGPAISight.cpp), nil otherwise or on
+// bad input. skipId: the looker (its physics skipped); targetId: the
+// entity at t (its own parts do not hide it). BODY_DISCOVERY_SPEC.md
+// "Foliage", CRYGAME_DLL_SPEC.md section 94.
+int CScriptObjectGame::NGPAISeesPoint(IFunctionHandler *pH)
+{
+	if (pH->GetParamCount() < 6)
+		return pH->EndFunctionNull();
+	float f[6] = { 0, 0, 0, 0, 0, 0 };
+	for (int i = 0; i < 6; i++)
+	{
+		if (!pH->GetParam(i + 1, f[i]) || !_finite(f[i]))
+			return pH->EndFunctionNull();
+	}
+	int nSkip = 0, nTarget = 0;
+	if (pH->GetParamCount() >= 7)
+		pH->GetParam(7, nSkip);
+	if (pH->GetParamCount() >= 8)
+		pH->GetParam(8, nTarget);
+	if (!m_pPhysicalWorld)
+		return pH->EndFunctionNull();
+	IPhysicalEntity *pSkip = NULL;
+	IPhysicalEntity *pSkip2 = NULL;
+	if (m_pEntitySystem)
+	{
+		IEntity *pE = nSkip ? m_pEntitySystem->GetEntity((EntityId)nSkip) : NULL;
+		if (pE) pSkip = pE->GetPhysics();
+		IEntity *pT = nTarget ? m_pEntitySystem->GetEntity((EntityId)nTarget) : NULL;
+		if (pT) pSkip2 = pT->GetPhysics();
+	}
+	Vec3 from(f[0], f[1], f[2]);
+	Vec3 to(f[3], f[4], f[5]);
+	if (NGP_AISeesPoint(m_pGame ? m_pGame->GetLevelName() : "", m_pPhysicalWorld, from, to, pSkip, pSkip2))
+		return pH->EndFunction(1);
+	return pH->EndFunctionNull();
+}
+
+//////////////////////////////////////////////////////////////////////
 // Wraps RayWorldIntersection. Returns Lua hit table with the rich ray_hit
 // fields the vanilla hitscan uses (pos / normal / dist / target_id /
 // surface_idx / partid / objecttype). Returns nil on no hit.
@@ -6621,6 +6962,60 @@ int CScriptObjectGame::NGPRayCast(IFunctionHandler *pH)
 	pTable->SetValueChain("target_id", targetId);
 	pTable->EndSetGetChain();
 
+	return pH->EndFunction(*pTable);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] CRYGAME_DLL_SPEC section 116: the gun in a living character's hands
+// that the segment meets (NGPHeldWeaponRay.cpp). The player's bullets ask it
+// each step (WEAPON_KNOCKOUT_SPEC.md): no ray of the physical world meets a
+// held gun, the model is bound to its bone for drawing only.
+//
+// Usage: local h = Game:NGPRayHeldWeapon(ox, oy, oz, sx, sy, sz, skipId [, pad [, mesh]])
+//        pad: m the model's box grows by when the box decides (mesh 0);
+//        mesh: 1 (default) the model's triangles decide, 0 its box.
+//        h.target_id (the holder), h.pos, h.normal (facing the shot),
+//        h.dist (m from the origin), h.mesh (1 a triangle, 0 the box: no
+//        mesh read); nil: no gun on the segment, or bad numbers.
+int CScriptObjectGame::NGPRayHeldWeapon(IFunctionHandler *pH)
+{
+	int nArgs = pH->GetParamCount();
+	if (nArgs < 6 || !m_pPhysicalWorld || !m_pEntitySystem)
+		return pH->EndFunctionNull();
+	float f[6] = { 0, 0, 0, 0, 0, 0 };
+	for (int i = 0; i < 6; i++)
+	{
+		pH->GetParam(i + 1, f[i]);
+		if (!_finite(f[i]))
+			return pH->EndFunctionNull();
+	}
+	int nSkip = 0;
+	float fPad = 0.0f;
+	int bMesh = 1;
+	if (nArgs >= 7)
+		pH->GetParam(7, nSkip);
+	if (nArgs >= 8)
+		pH->GetParam(8, fPad);
+	if (nArgs >= 9)
+		pH->GetParam(9, bMesh);
+	if (!_finite(fPad) || fPad < 0.0f)
+		fPad = 0.0f;
+	if (fPad > 0.5f)
+		fPad = 0.5f;
+	SNGPHeldWeaponHit hit;
+	if (!NGP_RayHeldWeapon(m_pEntitySystem, m_pPhysicalWorld, Vec3(f[0], f[1], f[2]), Vec3(f[3], f[4], f[5]),
+			nSkip, fPad, bMesh ? 1 : 0, hit))
+		return pH->EndFunctionNull();
+	_SmartScriptObject pTable(m_pScriptSystem);
+	CScriptObjectVector vPos(m_pScriptSystem);
+	CScriptObjectVector vNorm(m_pScriptSystem);
+	vPos = (Vec3d)hit.vPos;
+	vNorm = (Vec3d)hit.vNormal;
+	pTable->SetValue("target_id", hit.nEntityId);
+	pTable->SetValue("pos", vPos);
+	pTable->SetValue("normal", vNorm);
+	pTable->SetValue("dist", hit.fDist);
+	pTable->SetValue("mesh", hit.nMesh);
 	return pH->EndFunction(*pTable);
 }
 
@@ -7197,6 +7592,22 @@ int CScriptObjectGame::NGPRealTime(IFunctionHandler *pH)
 }
 
 //////////////////////////////////////////////////////////////////////
+// [NGP] Game:NGPSaveHeaderStats() -> { prefix, whole, cached }: how many save
+// headers Game:GetSaveGameList read from the start of a file, read whole
+// (the vanilla way) and took from its cache since CryGame.dll was loaded
+// (section 115). The menu_clicks suite logs them around its calls.
+int CScriptObjectGame::NGPSaveHeaderStats(IFunctionHandler *pH)
+{
+	int nPrefix = 0, nWhole = 0, nCached = 0;
+	NGP_GetSaveHeaderStats(nPrefix, nWhole, nCached);
+	_SmartScriptObject cStats(m_pSystem->GetIScriptSystem(), false);
+	cStats->SetValue("prefix", nPrefix);
+	cStats->SetValue("whole", nWhole);
+	cStats->SetValue("cached", nCached);
+	return pH->EndFunction(cStats);
+}
+
+//////////////////////////////////////////////////////////////////////
 // [NGP] Game:NGPWriteHudStringF(x, y, text, r, g, b, a, xsize, ysize):
 // Game:WriteHudString with the position kept as floats. WriteHudString
 // reads x and y as ints, so text moves in whole virtual pixels (2.4 screen
@@ -7370,6 +7781,155 @@ int CScriptObjectGame::NGPSetPlayerThirdPerson(IFunctionHandler *pH)
 	if (!NGP_SetPlayerThirdPerson(m_pGame, nOn != 0))
 		return pH->EndFunctionNull();
 	return pH->EndFunction(1);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Third person (NGPThirdPerson.cpp, CRYGAME_DLL_SPEC.md section
+// 124).
+//
+// Game:NGPThirdPerson(on, side, up, back, margin, ease, probe, aim_range,
+// close_in, close_out, side_ease): the mode on (1) or off (0) and the shoulder camera's
+// numbers (m, m/s).
+// Missing numbers keep their defaults. Returns 1.
+int CScriptObjectGame::NGPThirdPerson(IFunctionHandler *pH)
+{
+	int nArgs = pH->GetParamCount();
+	if (nArgs < 1)
+		return pH->EndFunctionNull();
+	int nOn = 0;
+	pH->GetParam(1, nOn);
+	SNGPThirdPersonParams p;
+	p.fSide = 0.55f; p.fUp = 0.15f; p.fBack = 2.2f; p.fMargin = 0.3f;
+	p.fEase = 3.0f; p.fProbe = 0.2f; p.fAimRange = 1000.0f;
+	p.fCloseIn = 0.45f; p.fCloseOut = 0.6f; p.fSideEase = 4.0f;
+	if (nArgs >= 2) pH->GetParam(2, p.fSide);
+	if (nArgs >= 3) pH->GetParam(3, p.fUp);
+	if (nArgs >= 4) pH->GetParam(4, p.fBack);
+	if (nArgs >= 5) pH->GetParam(5, p.fMargin);
+	if (nArgs >= 6) pH->GetParam(6, p.fEase);
+	if (nArgs >= 7) pH->GetParam(7, p.fProbe);
+	if (nArgs >= 8) pH->GetParam(8, p.fAimRange);
+	if (nArgs >= 9) pH->GetParam(9, p.fCloseIn);
+	if (nArgs >= 10) pH->GetParam(10, p.fCloseOut);
+	if (nArgs >= 11) pH->GetParam(11, p.fSideEase);
+	NGP_ThirdPersonSet(nOn != 0, p);
+	return pH->EndFunction(1);
+}
+
+// Game:NGPThirdPersonView(third): the local player in third (1) or first
+// (0) person without CXGame::SetViewMode's gates, on foot. Returns 1, 0 in
+// a vehicle or dead, nil without a local player.
+int CScriptObjectGame::NGPThirdPersonView(IFunctionHandler *pH)
+{
+	CHECK_PARAMETERS(1);
+	int nThird = 0;
+	pH->GetParam(1, nThird);
+	int r = NGP_ThirdPersonView(m_pGame, nThird != 0);
+	if (r < 0)
+		return pH->EndFunctionNull();
+	return pH->EndFunction(r);
+}
+
+// Game:NGPThirdPersonInfo() -> { on, active, back, want_back, side,
+// cam = {x,y,z}, frames, close }: the mode, whether the camera is this module's
+// now, the last camera placed (autotests).
+int CScriptObjectGame::NGPThirdPersonInfo(IFunctionHandler *pH)
+{
+	SNGPThirdPersonInfo info;
+	NGP_ThirdPersonGetInfo(m_pGame, info);
+	_SmartScriptObject pTable(m_pScriptSystem);
+	CScriptObjectVector oCam(m_pScriptSystem);
+	oCam = (Vec3d)info.vCam;
+	pTable->BeginSetGetChain();
+	pTable->SetValueChain("on", info.bOn ? 1 : 0);
+	pTable->SetValueChain("active", info.bActive ? 1 : 0);
+	pTable->SetValueChain("back", info.fBack);
+	pTable->SetValueChain("want_back", info.fWantBack);
+	pTable->SetValueChain("side", info.fSide);
+	pTable->SetValueChain("cam", oCam);
+	pTable->SetValueChain("frames", info.nFrames);
+	pTable->SetValueChain("close", info.bClose ? 1 : 0);
+	pTable->EndSetGetChain();
+	return pH->EndFunction(*pTable);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Cover (NGPCover.cpp, CRYGAME_DLL_SPEC.md section 127).
+
+// The local player's CPlayer, NULL without one.
+static CPlayer *NGP_CoverLocalPlayer(CXGame *pGame)
+{
+	IEntity *pEnt = pGame ? pGame->GetMyPlayer() : NULL;
+	if (!pEnt || !pEnt->GetContainer())
+		return NULL;
+	CPlayer *pPlayer = NULL;
+	if (!pEnt->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void**)&pPlayer))
+		return NULL;
+	return pPlayer;
+}
+
+// Game:NGPCover(on, range, dist, approach, probe_low, probe_high, edge,
+// speed, speed_low, anim_speed, anim_speed_low, give_up): the mode on (1) or
+// off (0) and its numbers (m, m/s, s). Missing numbers keep their defaults.
+// Returns 1.
+int CScriptObjectGame::NGPCover(IFunctionHandler *pH)
+{
+	int nArgs = pH->GetParamCount();
+	if (nArgs < 1)
+		return pH->EndFunctionNull();
+	int nOn = 0;
+	pH->GetParam(1, nOn);
+	SNGPCoverParams p;
+	p.fRange = 1.5f; p.fDist = 0.55f; p.fApproach = 2.5f; p.fProbeLow = 0.6f;
+	p.fProbeHigh = 1.5f; p.fEdge = 0.35f; p.fSpeed = 1.2f; p.fSpeedLow = 0.8f;
+	p.fAnimSpeed = 1.2f; p.fAnimSpeedLow = 0.8f; p.fGiveUp = 1.0f;
+	float *f[11] = { &p.fRange, &p.fDist, &p.fApproach, &p.fProbeLow, &p.fProbeHigh, &p.fEdge,
+		&p.fSpeed, &p.fSpeedLow, &p.fAnimSpeed, &p.fAnimSpeedLow, &p.fGiveUp };
+	for (int i = 0; i < 11; i++)
+		if (nArgs >= i + 2)
+			pH->GetParam(i + 2, *f[i]);
+	NGP_CoverSet(nOn != 0, p);
+	return pH->EndFunction(1);
+}
+
+// Game:NGPCoverToggle(): what the cover key does (autotests). Returns 1, nil
+// without a local player.
+int CScriptObjectGame::NGPCoverToggle(IFunctionHandler *pH)
+{
+	CPlayer *pPlayer = NGP_CoverLocalPlayer(m_pGame);
+	if (!pPlayer)
+		return pH->EndFunctionNull();
+	NGP_CoverToggle(m_pGame, pPlayer);
+	return pH->EndFunction(1);
+}
+
+// Game:NGPCoverInfo() -> { on, active, low, reached, edge, facing,
+// normal = {x,y,z}, wall_dist, along, clip, last_out } (autotests); nil without a
+// local player.
+int CScriptObjectGame::NGPCoverInfo(IFunctionHandler *pH)
+{
+	CPlayer *pPlayer = NGP_CoverLocalPlayer(m_pGame);
+	if (!pPlayer)
+		return pH->EndFunctionNull();
+	SNGPCoverInfo info;
+	NGP_CoverGetInfo(pPlayer, info);
+	_SmartScriptObject pTable(m_pScriptSystem);
+	CScriptObjectVector oN(m_pScriptSystem);
+	oN = (Vec3d)info.vNormal;
+	pTable->BeginSetGetChain();
+	pTable->SetValueChain("on", info.bOn ? 1 : 0);
+	pTable->SetValueChain("active", info.bActive ? 1 : 0);
+	pTable->SetValueChain("low", info.bLow ? 1 : 0);
+	pTable->SetValueChain("reached", info.bReached ? 1 : 0);
+	pTable->SetValueChain("edge", info.bAtEdge ? 1 : 0);
+	pTable->SetValueChain("facing", info.nFacing);
+	pTable->SetValueChain("normal", oN);
+	pTable->SetValueChain("wall_dist", info.fWallDist);
+	pTable->SetValueChain("along", info.fAlong);
+	pTable->SetValueChain("clip", info.szClip);
+	pTable->SetValueChain("last_out", info.szLastOut);
+	pTable->EndSetGetChain();
+	return pH->EndFunction(*pTable);
 }
 
 // Game:NGPGetPlayerEye() -> { pos = {x,y,z}, angles = {x,y,z} }: where the
@@ -7549,6 +8109,22 @@ int CScriptObjectGame::NGPMouseDelta(IFunctionHandler *pH)
 }
 
 //////////////////////////////////////////////////////////////////////
+// [NGP] Game:NGPSetAIAim(t): the AI aim model's numbers (CRYGAME_DLL_SPEC
+// section 104, NGPAIAim.h): every key of t replaces one (on, base, walk_dist,
+// walk_time, walk_down, gap, react, lead_max, lead_time, move_mul, run_mul,
+// supp_near, supp_hit, supp_decay, supp_mul, still_gain, still_time,
+// still_speed, foliage_mul, foliage_every, memory_radius). NGP_AIAim sends
+// the difficulty's set. Returns 1, nil without a table.
+int CScriptObjectGame::NGPSetAIAim(IFunctionHandler *pH)
+{
+	CHECK_PARAMETERS(1);
+	_SmartScriptObject pTable(m_pScriptSystem, true);
+	if (!pH->GetParam(1, pTable))
+		return pH->EndFunctionNull();
+	NGP_AIAimParamsFromTable(pTable);
+	return pH->EndFunction(1);
+}
+
 // [NGP] Game:NGPSetEnemyBullets(on): 1 = an AI's instant (firearm) shot
 // flies as Ballistics V2 bullets (CWeaponClass::Fire calls
 // NGP_Bullet:SpawnEnemy per pellet), 0 = hitscan. Set by the Adrenaline
@@ -7699,6 +8275,29 @@ int CScriptObjectGame::NGPSetPlayerInaccuracy(IFunctionHandler *pH)
 	return pH->EndFunction(1);
 }
 
+// [NGP] (CRYGAME_DLL_SPEC section 89) Game:NGPPlaySoundFrom(sound, ms): Sound:PlaySound(sound) from `ms`
+// milliseconds into it (ISound::SetCurrentSamplePos: on a playing channel at
+// once, else the start offset of the next Play). CSound::Play starts nothing
+// for a non-looping 3D sound out of hearing: 1 when the sound plays after
+// the call, nil when it does not (talk lines heard late, TalkSound.lua).
+int CScriptObjectGame::NGPPlaySoundFrom(IFunctionHandler *pH)
+{
+	CHECK_PARAMETERS(2);
+	int nCookie = 0;
+	ISound *pSound = NULL;
+	if (!pH->GetParamUDVal(1, (USER_DATA &)pSound, nCookie) || !pSound || nCookie != USER_DATA_SOUND)
+		return pH->EndFunctionNull();
+	float fMs = 0;
+	pH->GetParam(2, fMs);
+	if (fMs < 0)
+		fMs = 0;
+	pSound->SetCurrentSamplePos((unsigned int)fMs, true);
+	pSound->Play(1.0f);
+	if (!pSound->IsPlaying())
+		return pH->EndFunctionNull();
+	return pH->EndFunction(1);
+}
+
 // Game:NGPPlaySoundKept(sound): Sound:PlaySound(sound) with the channel it
 // starts kept at its own frequency in slow motion (the Adrenaline
 // heartbeat). The sound must be loaded (SOUND_LOAD_SYNCHRONOUSLY): a sound
@@ -7756,6 +8355,217 @@ int CScriptObjectGame::NGPSoundChannel(IFunctionHandler *pH)
 	return pH->EndFunction(*pInfo);
 }
 
+// [NGP] Section 123. Game:NGPSetSoundOcclusion(cfg): the muffled sound's
+// settings (SoundOcclusion.lua from Config.sound_occlusion and the Options
+// choice); a key left out keeps its value. Keys: on (0/1), open_cost,
+// window_cost, closed_cost, clear_max, light_max, window_sill, probe_lift,
+// light_cutoff, light_gain, light_stages, strong_cutoff, strong_gain,
+// strong_stages, fade, loop_interval, budget_mb, evict_age, loud_min. Returns 1.
+int CScriptObjectGame::NGPSetSoundOcclusion(IFunctionHandler *pH)
+{
+	_SmartScriptObject pCfg(m_pScriptSystem, true);
+	if (pH->GetParamCount() < 1 || !pH->GetParam(1, *pCfg))
+		return pH->EndFunctionNull();
+	SNGPOccSettings s;
+	NGP_SoundOcclusionGet(s);
+	int nOn = s.bOn ? 1 : 0;
+	pCfg->GetValue("on", nOn);
+	s.bOn = (nOn != 0);
+	pCfg->GetValue("open_cost", s.costs.fOpen);
+	pCfg->GetValue("window_cost", s.costs.fWindow);
+	pCfg->GetValue("closed_cost", s.costs.fClosed);
+	pCfg->GetValue("clear_max", s.costs.fClearMax);
+	pCfg->GetValue("light_max", s.costs.fLightMax);
+	pCfg->GetValue("window_sill", s.fWindowSill);
+	pCfg->GetValue("probe_lift", s.fProbeLift);
+	pCfg->GetValue("light_cutoff", s.aFilters[NGP_OCC_LIGHT].fCutoff);
+	pCfg->GetValue("light_gain", s.aFilters[NGP_OCC_LIGHT].fGain);
+	pCfg->GetValue("light_stages", s.aFilters[NGP_OCC_LIGHT].nStages);
+	pCfg->GetValue("strong_cutoff", s.aFilters[NGP_OCC_STRONG].fCutoff);
+	pCfg->GetValue("strong_gain", s.aFilters[NGP_OCC_STRONG].fGain);
+	pCfg->GetValue("strong_stages", s.aFilters[NGP_OCC_STRONG].nStages);
+	pCfg->GetValue("fade", s.fFade);
+	pCfg->GetValue("loop_interval", s.fLoopInterval);
+	float fBudgetMb = (float)s.nBudgetBytes / (1024.0f * 1024.0f);
+	if (pCfg->GetValue("budget_mb", fBudgetMb))
+		s.nBudgetBytes = (int)(fBudgetMb * 1024.0f * 1024.0f);
+	pCfg->GetValue("evict_age", s.fEvictAge);
+	pCfg->GetValue("loud_min", s.fLoudMin);
+	NGP_SoundOcclusionSet(s);
+	return pH->EndFunction(1);
+}
+
+// Game:NGPSoundOcclusionInfo(): { installed, on, layout (2 the engine's
+// portal data, 1 the public API, 0 not known yet), twins, twin_bytes,
+// loops, shadows (loops' second channels), played, muffled (3D starts
+// priced / not clear), twin_failed, last_level, last_cost, last_handle }.
+int CScriptObjectGame::NGPSoundOcclusionInfo(IFunctionHandler *pH)
+{
+	SNGPOccInfo info;
+	NGP_SoundOcclusionInfo(info);
+	SNGPOccSettings s;
+	NGP_SoundOcclusionGet(s);
+	_SmartScriptObject pInfo(m_pScriptSystem);
+	pInfo->SetValue("installed", info.bInstalled ? 1 : 0);
+	pInfo->SetValue("on", s.bOn ? 1 : 0);
+	pInfo->SetValue("layout", info.nLayout);
+	pInfo->SetValue("twins", info.nTwins);
+	pInfo->SetValue("twin_bytes", info.nTwinBytes);
+	pInfo->SetValue("loops", info.nLoops);
+	pInfo->SetValue("shadows", info.nShadows);
+	pInfo->SetValue("played", info.nPlayed);
+	pInfo->SetValue("muffled", info.nMuffled);
+	pInfo->SetValue("twin_failed", info.nTwinFailed);
+	pInfo->SetValue("last_level", info.nLastLevel);
+	pInfo->SetValue("last_cost", info.fLastCost);
+	pInfo->SetValue("last_handle", info.nLastHandle);
+	pInfo->SetValue("loop_priced", info.nLoopPriced);
+	pInfo->SetValue("loop_last_level", info.nLoopLastLevel);
+	pInfo->SetValue("eased", info.nEased);
+	return pH->EndFunction(*pInfo);
+}
+
+// Game:NGPSoundOcclusionQuery(x, y, z): { level (0 clear, 1 light, 2
+// strong), cost (1e9: no way), listener, source (the vis areas' names, ""
+// outdoors) } of a sound there heard from the listener now; nil when off.
+int CScriptObjectGame::NGPSoundOcclusionQuery(IFunctionHandler *pH)
+{
+	CHECK_PARAMETERS(3);
+	float afPos[3];
+	if (!pH->GetParam(1, afPos[0]) || !pH->GetParam(2, afPos[1]) || !pH->GetParam(3, afPos[2]))
+		return pH->EndFunctionNull();
+	char szL[32], szS[32];
+	float fCost = 0.0f;
+	int nLevel = NGP_SoundOcclusionQuery(afPos, &fCost, szL, szS);
+	if (nLevel < 0)
+		return pH->EndFunctionNull();
+	_SmartScriptObject pRes(m_pScriptSystem);
+	pRes->SetValue("level", nLevel);
+	pRes->SetValue("cost", fCost);
+	pRes->SetValue("listener", szL);
+	pRes->SetValue("source", szS);
+	return pH->EndFunction(*pRes);
+}
+
+// Game:NGPSoundOcclusionChannel(handle): the level a channel plays at (a
+// loop's current target) or nil when the module does not know it.
+int CScriptObjectGame::NGPSoundOcclusionChannel(IFunctionHandler *pH)
+{
+	CHECK_PARAMETERS(1);
+	int nHandle = -1;
+	if (!pH->GetParam(1, nHandle))
+		return pH->EndFunctionNull();
+	int nLevel = NGP_SoundOcclusionChannelLevel(nHandle);
+	if (nLevel < 0)
+		return pH->EndFunctionNull();
+	return pH->EndFunction(nLevel);
+}
+
+// Game:NGPSetRoomReverb(t): the room reverb's settings (NGPRoomReverb.h,
+// RoomReverb.lua); keys not given keep their value. Returns 1.
+int CScriptObjectGame::NGPSetRoomReverb(IFunctionHandler *pH)
+{
+	_SmartScriptObject pCfg(m_pScriptSystem, true);
+	if (pH->GetParamCount() < 1 || !pH->GetParam(1, *pCfg))
+		return pH->EndFunctionNull();
+	SNGPRevSettings s;
+	NGP_RoomReverbGet(s);
+	int nOn = s.bOn ? 1 : 0;
+	pCfg->GetValue("on", nOn);
+	s.bOn = (nOn != 0);
+	pCfg->GetValue("wet", s.fWet);
+	pCfg->GetValue("send_rolloff", s.fSendRolloff);
+	pCfg->GetValue("send_2d", s.f2DSend);
+	const char *pszPrefixes = NULL;
+	if (pCfg->GetValue("prefixes_2d", pszPrefixes) && pszPrefixes)
+	{
+		strncpy(s.szPrefixes2D, pszPrefixes, NGP_REV_PREFIXES_LEN - 1);
+		s.szPrefixes2D[NGP_REV_PREFIXES_LEN - 1] = 0;
+	}
+	pCfg->GetValue("absorption", s.fAbsorption);
+	pCfg->GetValue("decay_min", s.fDecayMin);
+	pCfg->GetValue("decay_max", s.fDecayMax);
+	pCfg->GetValue("predelay_max", s.fPreDelayMax);
+	pCfg->GetValue("damp", s.fDamp);
+	pCfg->GetValue("width", s.fWidth);
+	pCfg->GetValue("ray_length", s.fRayLength);
+	pCfg->GetValue("rays_per_frame", s.nRaysPerFrame);
+	pCfg->GetValue("enclosed_min", s.fEnclosedMin);
+	pCfg->GetValue("enclosed_full", s.fEnclosedFull);
+	pCfg->GetValue("roof_min", s.fRoofMin);	// [NGP] section 126: the open sky test
+	pCfg->GetValue("roof_full", s.fRoofFull);
+	pCfg->GetValue("smooth", s.fSmooth);
+	int nPresets = s.bPresets ? 1 : 0;
+	pCfg->GetValue("presets", nPresets);
+	s.bPresets = (nPresets != 0);
+	float fBudgetMb = (float)s.nBudgetBytes / (1024.0f * 1024.0f);
+	if (pCfg->GetValue("budget_mb", fBudgetMb))
+		s.nBudgetBytes = (int)(fBudgetMb * 1024.0f * 1024.0f);
+	pCfg->GetValue("max_seconds", s.fMaxSeconds);
+	int nUw = s.bUnderwater ? 1 : 0;
+	pCfg->GetValue("underwater", nUw);
+	s.bUnderwater = (nUw != 0);
+	pCfg->GetValue("underwater_cutoff", s.fUwCutoff);
+	pCfg->GetValue("underwater_gain", s.fUwGain);
+	pCfg->GetValue("underwater_fade", s.fUwFade);
+	NGP_RoomReverbSet(s);
+	return pH->EndFunction(1);
+}
+
+// Game:NGPRoomReverbInfo(): { installed, on, mixer, rate, voices, started,
+// sent, skipped_2d, skipped_packed, cached, cache_bytes, blocks, send_peak,
+// wet_peak (int16 units, the last second), enclosed, roof, size, decay, predelay,
+// level (the room's numbers now), preset_env, preset_used, callback_max_us,
+// underwater, underwater_mix }.
+int CScriptObjectGame::NGPRoomReverbInfo(IFunctionHandler *pH)
+{
+	SNGPRevInfo info;
+	NGP_RoomReverbInfo(info);
+	SNGPRevSettings s;
+	NGP_RoomReverbGet(s);
+	_SmartScriptObject pRes(m_pScriptSystem);
+	pRes->SetValue("installed", info.bInstalled ? 1 : 0);
+	pRes->SetValue("on", s.bOn ? 1 : 0);
+	pRes->SetValue("mixer", info.nMixer);
+	pRes->SetValue("rate", info.nRate);
+	pRes->SetValue("voices", info.nVoices);
+	pRes->SetValue("started", info.nStarted);
+	pRes->SetValue("sent", info.nSent);
+	pRes->SetValue("skipped_2d", info.nSkipped2D);
+	pRes->SetValue("skipped_packed", info.nSkippedPacked);
+	pRes->SetValue("cached", info.nCached);
+	pRes->SetValue("cache_bytes", info.nCacheBytes);
+	pRes->SetValue("blocks", info.nBlocks);
+	pRes->SetValue("rays", info.nRays);	// [NGP] section 126: physics rays cast since start
+	pRes->SetValue("send_peak", info.fSendPeak);
+	pRes->SetValue("wet_peak", info.fWetPeak);
+	pRes->SetValue("enclosed", info.fEnclosed);
+	pRes->SetValue("roof", info.fRoof);	// [NGP] section 126: share of the high rays that hit
+	pRes->SetValue("size", info.fSize);
+	pRes->SetValue("decay", info.fDecay);
+	pRes->SetValue("predelay", info.fPreDelay);
+	pRes->SetValue("level", info.fLevel);
+	pRes->SetValue("preset_env", info.nPresetEnv);
+	pRes->SetValue("preset_used", info.bPresetUsed ? 1 : 0);
+	pRes->SetValue("callback_max_us", info.fCallbackMaxUs);
+	pRes->SetValue("vb_rendered", info.nVbRendered);
+	pRes->SetValue("vb_paused", info.nVbPaused);
+	pRes->SetValue("vb_silent", info.nVbSilent);
+	pRes->SetValue("vb_no3d", info.nVbNo3D);
+	pRes->SetValue("vb_quiet", info.nVbQuiet);
+	pRes->SetValue("last_vol", info.nDbgVol);
+	pRes->SetValue("last_freq", info.nDbgFreq);
+	pRes->SetValue("last_pos", info.nDbgPos);
+	pRes->SetValue("last_loop_a", info.nDbgLoopA);
+	pRes->SetValue("last_loop_b", info.nDbgLoopB);
+	pRes->SetValue("last_frames", info.nDbgFrames);
+	pRes->SetValue("last_dist", info.fDbgDist);
+	pRes->SetValue("last_gain", info.fDbgGain);
+	pRes->SetValue("underwater", info.bUnderwater ? 1 : 0);	// [NGP] section 126: the camera under water
+	pRes->SetValue("underwater_mix", info.fUwMix);
+	return pH->EndFunction(*pRes);
+}
+
 // Game:NGPLoadMusic(path): with -DEVMODE, the music system's data replaced
 // by the music library `path` (as a level load does, XSystemBase.cpp); the
 // stream starts playing at once. Game:NGPLoadMusic() unloads it. Returns 1.
@@ -7790,6 +8600,59 @@ int CScriptObjectGame::NGPWeaponMaterialSlots(IFunctionHandler *pH)
 }
 
 //////////////////////////////////////////////////////////////////////
+// [NGP] section 96 Game:NGPWeaponModelPath(path): the model file to load for a
+// weapon model path, its copy under Objects/Weapons/HD/ when ngp_wmodel_hd is
+// on and the file exists (NGPWeaponModels.cpp); the path itself otherwise.
+// BasePickup's LoadGeometry asks it (PATCH 78), so pickups show the model
+// the weapon classes load.
+int CScriptObjectGame::NGPWeaponModelPath(IFunctionHandler *pH)
+{
+	const char *pszPath = NULL;
+	if (pH->GetParamCount() < 1 || pH->GetParamType(1) != svtString || !pH->GetParam(1, pszPath) || !pszPath)
+		return pH->EndFunctionNull();
+	return pH->EndFunction(NGP_WeaponModelPath(m_pSystem, pszPath));
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] section 96 Game:NGPWeaponModelHD(class): 1 when the loaded weapon class's
+// first-person model is an HD model (loaded while ngp_wmodel_hd was on), nil
+// when it is the game's or the class has made no models yet (its OnInit has
+// them: the magazine's key). NGP_ADS picks the sight clip made for that model,
+// NGP_Mags its magazine.
+int CScriptObjectGame::NGPWeaponModelHD(IFunctionHandler *pH)
+{
+	const char *pszClass = NULL;
+	if (!m_pGame || pH->GetParamCount() < 1 || pH->GetParamType(1) != svtString || !pH->GetParam(1, pszClass) || !pszClass)
+		return pH->EndFunctionNull();
+	CWeaponSystemEx *pWeapons = m_pGame->GetWeaponSystemEx();
+	CWeaponClass *pWC = pWeapons ? pWeapons->GetWeaponClassByName(pszClass) : NULL;
+	if (!pWC || !NGP_WeaponModelIsHD(pWC->GetNGPCharacterFile()))
+		return pH->EndFunctionNull();
+	return pH->EndFunction(1);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] section 96 Game:NGPWeaponModelSet(class): the set the loaded weapon
+// class's first-person model comes from: "hd" (Far Cry HD Edition's,
+// Objects/Weapons/HD/), "ngphd" (NGPlus's own, Objects/Weapons/NGPHD/), nil
+// for the game's model or a class that has made no models yet. NGP_ADS takes
+// the pose made for that model, NGP_Mags its magazine.
+int CScriptObjectGame::NGPWeaponModelSet(IFunctionHandler *pH)
+{
+	const char *pszClass = NULL;
+	if (!m_pGame || pH->GetParamCount() < 1 || pH->GetParamType(1) != svtString || !pH->GetParam(1, pszClass) || !pszClass)
+		return pH->EndFunctionNull();
+	CWeaponSystemEx *pWeapons = m_pGame->GetWeaponSystemEx();
+	CWeaponClass *pWC = pWeapons ? pWeapons->GetWeaponClassByName(pszClass) : NULL;
+	int nSet = pWC ? NGP_WeaponModelSet(pWC->GetNGPCharacterFile()) : 0;
+	if (nSet == NGP_WMODEL_HD_EDITION)
+		return pH->EndFunction("hd");
+	if (nSet == NGP_WMODEL_NGPLUS)
+		return pH->EndFunction("ngphd");
+	return pH->EndFunctionNull();
+}
+
+//////////////////////////////////////////////////////////////////////
 // [NGP] Game:NGPWeaponMaterialProbe(what [, template]): with -DEVMODE, the
 // slots WeaponMaterials.xml lists for one weapon model as they are now
 // (NGPWeaponMaterials.cpp, autotest "weapon_materials"). `what` is a weapon
@@ -7797,7 +8660,8 @@ int CScriptObjectGame::NGPWeaponMaterialSlots(IFunctionHandler *pH)
 // a '/': the object the runtime holds, which pickups and entities drawing
 // that file share). Returns { slots, ours (carrying the item the runtime
 // put there), cgf (carrying the model's own CGF material), templ (whose
-// shader has template `template` registered), shader (the first slot's) },
+// shader has template `template` registered), hd (carrying an item built
+// with the HD weapon textures, ngp_wmtl_hd), shader (the first slot's) },
 // or nil: no -DEVMODE, the class not loaded, a model the runtime does not hold.
 int CScriptObjectGame::NGPWeaponMaterialProbe(IFunctionHandler *pH)
 {
@@ -7823,6 +8687,7 @@ int CScriptObjectGame::NGPWeaponMaterialProbe(IFunctionHandler *pH)
 	pRes->SetValue("ours", probe.nOurs);
 	pRes->SetValue("cgf", probe.nCgf);
 	pRes->SetValue("templ", probe.nTempl);
+	pRes->SetValue("hd", probe.nHd);
 	pRes->SetValue("shader", probe.szShader);
 	return pH->EndFunction(*pRes);
 }
@@ -7862,6 +8727,44 @@ int CScriptObjectGame::NGPResetSurfaces(IFunctionHandler *pH)
 int CScriptObjectGame::NGPEnginePatched(IFunctionHandler *pH)
 {
 	return pH->EndFunction(NGP_PatchBoxOcclusionLoop(NULL, 0) ? 1 : 0);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Game:NGPPhysicsPatched(): 1 when the CryPhysics
+// GetUnprojectionCandidates fan bound is in place (NGPEnginePatch.cpp,
+// CRYGAME_DLL_SPEC section 103), else 0.
+int CScriptObjectGame::NGPPhysicsPatched(IFunctionHandler *pH)
+{
+	return pH->EndFunction(NGP_PatchPhysicsFanLimit(NULL, 0) ? 1 : 0);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Game:NGPAITargetGuard(): { found = 1 when CryAISystem v1.4 matched
+// (else 0), cleared = AI target pointers cleared since the start }
+// (NGPAITargetGuard.cpp, CRYGAME_DLL_SPEC section 125).
+int CScriptObjectGame::NGPAITargetGuard(IFunctionHandler *pH)
+{
+	_SmartScriptObject pOut(m_pScriptSystem);
+	pOut->SetValue("found", NGP_AITargetGuardFound() ? 1 : 0);
+	pOut->SetValue("cleared", NGP_AITargetGuardCleared());
+	return pH->EndFunction(*pOut);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Game:NGPAITargetGuardTest(id): -DEVMODE only. At the next frame,
+// before the guard's check, the attention target of entity id's puppet
+// becomes an object whose methods pop one argument (the 2026-11-22 crash:
+// with ngp_ai_target_guard 0 the AI update then fails in CPuppet::Update).
+// 1 when id has a puppet, else nil.
+int CScriptObjectGame::NGPAITargetGuardTest(IFunctionHandler *pH)
+{
+	int nId = 0;
+	if (!m_pGame->IsDevModeEnable() || pH->GetParamCount() < 1 || !pH->GetParam(1, nId))
+		return pH->EndFunctionNull();
+	IEntity *pEntity = m_pSystem->GetIEntitySystem()->GetEntity(nId);
+	if (!NGP_AITargetGuardPlantStale(pEntity))
+		return pH->EndFunctionNull();
+	return pH->EndFunction(1);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -8111,6 +9014,107 @@ int CScriptObjectGame::NGPGetPhysInfo(IFunctionHandler *pH)
 	return pH->EndFunction(*pTable);
 }
 
+//////////////////////////////////////////////////////////////////////
+// [NGP] Game:NGPLivingInfo(entId): what holds a living character up, for the
+// log of AIs in the air (DEBUG_SPEC.md "Floating AIs", CRYGAME_DLL_SPEC
+// section 87). nil for an entity without living physics, else a table:
+//   flying (1 / 0), fly_time (s): no ground contact, and for how long;
+//   ground: "terrain" / "static" (a brush, vegetation) / "entity" / "none",
+//   what the physics last stood it on, ground_id (that entity), ground_h (z
+//   of that contact);
+//   gravity, swimming (1: moves in 3D), active: pe_player_dynamics as the
+//   physics has them;
+// and for a player or an AI (CPlayer):
+//   ladder (m_stats.onLadder), ladder_move (an NGPLadderMove target),
+//   mounted (the id of m_pMountedWeapon), vehicle (the id of the vehicle it
+//   sits in), water (m_stats.fKWater), swim (IsSwimming), bound (bound to a
+//   parent entity).
+// CPlayer::UpdatePhysics sets gravity 0, and with it swimming, while the
+// character is on a ladder or at a mounted weapon.
+int CScriptObjectGame::NGPLivingInfo(IFunctionHandler *pH)
+{
+	int entId = 0;
+
+	if ((pH->GetParamCount() < 1) || !pH->GetParam(1, entId) || !m_pSystem || !m_pPhysicalWorld)
+	{
+		return pH->EndFunctionNull();
+	}
+
+	IEntity *pEnt = m_pSystem->GetIEntitySystem()->GetEntity((EntityId)entId);
+	IPhysicalEntity *pPhys = (pEnt ? pEnt->GetPhysics() : 0);
+
+	if (!pPhys || pPhys->GetType() != PE_LIVING)
+	{
+		return pH->EndFunctionNull();
+	}
+
+	pe_status_living sl;
+
+	if (!pPhys->GetStatus(&sl))
+	{
+		return pH->EndFunctionNull();
+	}
+
+	pe_player_dynamics pd;
+	pPhys->GetParams(&pd);
+
+	// the terrain is the world's heightfield entity, physical id -1 (section 52)
+	const char *pszGround = "none";
+	int nGroundId = 0;
+	if (sl.pGroundCollider)
+	{
+		if (sl.pGroundCollider == m_pPhysicalWorld->GetPhysicalEntityById(-1))
+		{
+			pszGround = "terrain";
+		}
+		else
+		{
+			// [NGP] the ground collider can outlive its entity (one removed this
+			// frame: its physics goes later), and then its foreign data points at
+			// a freed IEntity: reading it crashed (regression 2026-11-26,
+			// dismember_living). CEntity makes its physics with its own id, so
+			// the entity is looked up by that id and must still own the collider.
+			int nPhysId = m_pPhysicalWorld->GetPhysicalEntityId(sl.pGroundCollider);
+			IEntity *pOn = (nPhysId > 0 && m_pEntitySystem) ? m_pEntitySystem->GetEntity((EntityId)nPhysId) : 0;
+			if (pOn && pOn->GetPhysics() == sl.pGroundCollider && !pOn->IsGarbage())
+			{
+				pszGround = "entity";
+				nGroundId = (int)pOn->GetId();
+			}
+			else
+			{
+				pszGround = "static";
+			}
+		}
+	}
+
+	_SmartScriptObject pTable(m_pScriptSystem);
+
+	pTable->SetValue("flying", sl.bFlying ? 1 : 0);
+	pTable->SetValue("fly_time", sl.timeFlying);
+	pTable->SetValue("ground", pszGround);
+	pTable->SetValue("ground_id", nGroundId);
+	pTable->SetValue("ground_h", sl.groundHeight);
+	pTable->SetValue("gravity", pd.gravity);
+	pTable->SetValue("swimming", pd.bSwimming ? 1 : 0);
+	pTable->SetValue("active", pd.bActive ? 1 : 0);
+
+	CPlayer *pPlayer = NGP_GetPlayerByEntityId(m_pEntitySystem, entId);
+	if (pPlayer)
+	{
+		pTable->SetValue("ladder", pPlayer->m_stats.onLadder ? 1 : 0);
+		pTable->SetValue("ladder_move", pPlayer->m_bNGPLadderMove ? 1 : 0);
+		pTable->SetValue("mounted", pPlayer->m_pMountedWeapon ? (int)pPlayer->m_pMountedWeapon->GetId() : 0);
+		CVehicle *pVehicle = pPlayer->GetVehicle();
+		pTable->SetValue("vehicle", (pVehicle && pVehicle->GetEntity()) ? (int)pVehicle->GetEntity()->GetId() : 0);
+		pTable->SetValue("water", pPlayer->m_stats.fKWater);
+		pTable->SetValue("swim", pPlayer->IsSwimming() ? 1 : 0);
+		pTable->SetValue("bound", pEnt->IsBound() ? 1 : 0);
+	}
+
+	return pH->EndFunction(*pTable);
+}
+
 int CScriptObjectGame::NGPGetFireGeometry(IFunctionHandler *pH)
 {
 	if (pH->GetParamCount() < 1)
@@ -8123,6 +9127,36 @@ int CScriptObjectGame::NGPGetFireGeometry(IFunctionHandler *pH)
 
 	Vec3 firePos    = pShooter->m_vEyePos;
 	Vec3 fireAngles = pShooter->m_vEyeAngles + pShooter->m_vShake;
+
+	// [NGP] Game:NGPGetFireGeometry: a local driver whose vehicle has a gun aims
+	// down the screen centre's ray, the camera ray CVehicle::UpdateWeaponPosAngl
+	// turns the gun to (first person the smoothed seat camera, third person the
+	// entity camera). The eye angles are not it in third person: the chase
+	// camera sits above and behind and pitches down, so Ballistics V2's bullets
+	// (BasicWeapon PATCH 15c) flew above the crosshair (the user's report,
+	// 2026-11-22). Same seat test as CPlayer::GetFirePosAngles' vehicle branch.
+	CVehicle *pVehicle = pShooter->GetVehicle();
+	if (pVehicle && pShooter->IsMyPlayer() && pShooter->m_stats.inVehicleState == CPlayer::PVS_DRIVER)
+	{
+		const string &sWeapon = pVehicle->GetWeaponName(pShooter->m_stats.inVehicleState);
+		if (!sWeapon.empty() && sWeapon != pVehicle->m_sNoWeaponName)
+		{
+			if (pShooter->m_bFirstPerson)
+			{
+				firePos    = pShooter->m_vCurCamposVhcl;
+				fireAngles = pShooter->m_vCurAngleVhcl;
+			}
+			else
+			{
+				IEntityCamera *pCamera = pShooter->GetEntity()->GetCamera();
+				if (pCamera)
+				{
+					firePos    = pCamera->GetPos();
+					fireAngles = pCamera->GetAngles();
+				}
+			}
+		}
+	}
 
 	Vec3 dir(0, -1, 0);
 	Matrix44 tm = Matrix44::CreateRotationZYX(-fireAngles * gf_DEGTORAD);
@@ -8141,3 +9175,151 @@ int CScriptObjectGame::NGPGetFireGeometry(IFunctionHandler *pH)
 	return pH->EndFunction(*pTable);
 }
 
+//////////////////////////////////////////////////////////////////////
+// [NGP] section 100: character decals across dismemberment (NGPCharDecals.cpp)
+//////////////////////////////////////////////////////////////////////
+
+int CScriptObjectGame::NGPCharDecal(IFunctionHandler *pH)
+{
+	if (pH->GetParamCount() < 5)
+		return pH->EndFunctionNull();
+	int entId = 0;
+	CScriptObjectVector vPos(m_pScriptSystem, true), vDir(m_pScriptSystem, true);
+	SNGPCharDecal d;
+	INT_PTR nTid = 0;
+	int nCookie = 0;
+	if (!pH->GetParam(1, entId) || !pH->GetParam(2, *vPos) || !pH->GetParam(3, *vDir) || !pH->GetParam(4, d.fSize)
+		|| !pH->GetParamUDVal(5, nTid, nCookie))
+		return pH->EndFunctionNull();
+	Vec3 p = vPos.Get(), v = vDir.Get();
+	d.fPos[0] = p.x; d.fPos[1] = p.y; d.fPos[2] = p.z;
+	d.fDir[0] = v.x; d.fDir[1] = v.y; d.fDir[2] = v.z;
+	d.nTid = (int)nTid;
+	int r = NGP_CharDecalLay(m_pSystem, entId, d);
+	if (r < 0)
+		return pH->EndFunctionNull();
+	return pH->EndFunction(r);
+}
+
+int CScriptObjectGame::NGPCharDecalReplay(IFunctionHandler *pH)
+{
+	int entId = 0;
+	if (pH->GetParamCount() < 1 || !pH->GetParam(1, entId))
+		return pH->EndFunctionNull();
+	return pH->EndFunction(NGP_CharDecalReplay(m_pSystem, entId));
+}
+
+int CScriptObjectGame::NGPCharDecalCopy(IFunctionHandler *pH)
+{
+	int fromId = 0, toId = 0;
+	const char *pszBones = NULL;
+	if (pH->GetParamCount() < 3 || !pH->GetParam(1, fromId) || !pH->GetParam(2, toId) || !pH->GetParam(3, pszBones))
+		return pH->EndFunctionNull();
+	return pH->EndFunction(NGP_CharDecalCopy(m_pSystem, fromId, toId, pszBones));
+}
+
+int CScriptObjectGame::NGPCharDecalForget(IFunctionHandler *pH)
+{
+	int entId = 0, nClear = 0;
+	if (pH->GetParamCount() < 1 || !pH->GetParam(1, entId))
+		return pH->EndFunctionNull();
+	if (pH->GetParamCount() >= 2 && !pH->GetParam(2, nClear))
+		nClear = 0;
+	NGP_CharDecalForget(m_pSystem, entId, nClear != 0);
+	return pH->EndFunction(1);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] section 113: CryAnimation's character decals grown fast and kept
+// (NGPEnginePatch.cpp NGP_PatchCharDecals, NGPCharDecals.cpp).
+// Game:NGPCharDecalBurst(seconds, speed): for `seconds` of real time the
+// decals CryAnimation builds grow at `speed` m/s (the engine's 0.04 ..
+// 0.06) and lie only on the faces turned to them. 1 when the growth was
+// set, 0 when the retail code was not found (the faces are set either way),
+// nil for arguments that are not two positive numbers.
+int CScriptObjectGame::NGPCharDecalBurst(IFunctionHandler *pH)
+{
+	float fSeconds = 0.0f, fSpeed = 0.0f;
+	if (pH->GetParamCount() < 2 || !pH->GetParam(1, fSeconds) || !pH->GetParam(2, fSpeed)
+		|| !(fSeconds > 0.0f) || !(fSpeed > 0.0f))
+		return pH->EndFunctionNull();
+	return pH->EndFunction(NGP_CharDecalBurst(m_pSystem, fSeconds, fSpeed) ? 1 : 0);
+}
+
+// Game:NGPCharDecalLimit(vertices): the decal vertices a character keeps
+// before CryAnimation erases decals at random (the engine's 1536; rounded
+// up to a multiple of 256, at most 8192; 0 puts the engine's back). The
+// limit in effect, or nil when the retail code was not found.
+int CScriptObjectGame::NGPCharDecalLimit(IFunctionHandler *pH)
+{
+	int nVertices = 0;
+	if (pH->GetParamCount() < 1 || !pH->GetParam(1, nVertices))
+		return pH->EndFunctionNull();
+	int n = NGP_SetCharDecalVertexLimit(nVertices);
+	if (n <= 0)
+		return pH->EndFunctionNull();
+	return pH->EndFunction(n);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Game:NGPIsEditor(): 1 when the game runs inside the Sandbox editor
+// (its game mode, or Ctrl+P), nil in the game (section 101). NGPlus writes
+// no profile file there and the editor's switches reset it
+// (NGP_OnEditorReset, EditorMode.lua).
+int CScriptObjectGame::NGPIsEditor(IFunctionHandler *pH)
+{
+	if (m_pGame->m_bEditor)
+		return pH->EndFunction(1);
+	return pH->EndFunctionNull();
+}
+
+int CScriptObjectGame::NGPCharDecalCount(IFunctionHandler *pH)
+{
+	int entId = 0;
+	if (pH->GetParamCount() < 1 || !pH->GetParam(1, entId))
+		return pH->EndFunctionNull();
+	int n = NGP_CharDecalCount(m_pSystem, entId);
+	if (n < 0)
+		return pH->EndFunctionNull();
+	return pH->EndFunction(n);
+}
+
+int CScriptObjectGame::NGPCharBoneFrame(IFunctionHandler *pH)
+{
+	int entId = 0;
+	const char *pszBone = NULL;
+	if (pH->GetParamCount() < 2 || !pH->GetParam(1, entId) || !pH->GetParam(2, pszBone))
+		return pH->EndFunctionNull();
+	float p[3], q[4];
+	if (!NGP_CharBoneFrame(m_pSystem, entId, pszBone, p, q))
+		return pH->EndFunctionNull();
+	_SmartScriptObject t(m_pScriptSystem);
+	t->SetValue("x", p[0]);
+	t->SetValue("y", p[1]);
+	t->SetValue("z", p[2]);
+	t->SetValue("qx", q[0]);
+	t->SetValue("qy", q[1]);
+	t->SetValue("qz", q[2]);
+	t->SetValue("qw", q[3]);
+	return pH->EndFunction(*t);
+}
+
+int CScriptObjectGame::NGPCharPlaceByBone(IFunctionHandler *pH)
+{
+	if (pH->GetParamCount() < 10)
+		return pH->EndFunctionNull();
+	int entId = 0, nSlot = -1;
+	const char *pszBone = NULL;
+	float p[3], q[4];
+	if (!pH->GetParam(1, entId) || !pH->GetParam(2, pszBone) || !pH->GetParam(3, nSlot))
+		return pH->EndFunctionNull();
+	for (int i = 0; i < 3; ++i)
+		if (!pH->GetParam(4 + i, p[i]))
+			return pH->EndFunctionNull();
+	for (int i = 0; i < 4; ++i)
+		if (!pH->GetParam(7 + i, q[i]))
+			return pH->EndFunctionNull();
+	if (!NGP_CharPlaceByBone(m_pSystem, entId, pszBone, nSlot, p, q))
+		return pH->EndFunctionNull();
+	return pH->EndFunction(1);
+}

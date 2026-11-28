@@ -36,11 +36,11 @@ struct ISystem;
 // still holds): make_gore_parts.py writes under objects/characters/_ngp_gore.
 int NGP_DismemberAdd(ISystem *pSystem, int nEntityId, const char *pszFile, bool bVisible);
 
-// Loads pszFile into the animation system's body cache without taking a
-// reference (ICryCharManager::LoadModel): the next NGP_DismemberAdd of it
-// finds it there instead of reading it in the middle of a fight. A body
-// nobody holds stays cached until CryCharManager::CleanupBodyCache (a level
-// change), which frees it without waiting on it. False when it does not load.
+// Loads pszFile into the animation system's body cache and pins it there
+// (NGPPreloadPin.h, section 99): the next NGP_DismemberAdd of it finds it
+// instead of reading it in the middle of a fight, and a save load does not
+// free it. CryCharManager::CleanupBodyCache (a level change) lets go of it
+// without waiting on it. False when it does not load.
 bool NGP_DismemberPreload(ISystem *pSystem, const char *pszFile);
 
 // Removes the submesh of slot nSlot (1 .. 255). False when there is none.

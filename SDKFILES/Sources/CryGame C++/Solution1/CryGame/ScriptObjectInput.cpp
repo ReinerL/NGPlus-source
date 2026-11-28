@@ -631,6 +631,7 @@ int CScriptObjectInput::NGP_IsKeyDown(IFunctionHandler *pH)
 // [keep_others=0]. keep_others=1 skips the conflict-clearing below: replaying
 // stored bindings, where one key on two actions of a map is legitimate (the
 // French / German default cfgs do that, and vanilla BindAction allows it).
+// The pickup keys never take part in the clearing (section 133).
 int CScriptObjectInput::NGP_BindActionScancode(IFunctionHandler *pH)
 {
 	if (!m_pInput) return pH->EndFunctionNull();
@@ -676,12 +677,15 @@ int CScriptObjectInput::NGP_BindActionScancode(IFunctionHandler *pH)
 	// so X triggers both A and B simultaneously (the "use becomes E and lean right
 	// fires too" symptom). Iterate all known actions, RemoveBind for any whose
 	// vecSetToActionMap contains sActionMap. Skip the action we're about to bind.
+	// A pickup key (section 133) shares its key: binding one clears nothing,
+	// and no binding clears the key off one (NGP_IsShareableAction).
 	XBind clearBind;
 	clearBind.nKey = nKey;
 	ActionsEnumMap &actionsMap = m_pGame->GetActionsEnumMap();
-	for (ActionsEnumMapItor remIt = actionsMap.begin(); !nKeepOthers && remIt != actionsMap.end(); ++remIt)
+	bool bShared = NGP_IsShareableAction(sAction);
+	for (ActionsEnumMapItor remIt = actionsMap.begin(); !nKeepOthers && !bShared && remIt != actionsMap.end(); ++remIt)
 	{
-		if (remIt->second.nId == nActionID)
+		if (remIt->second.nId == nActionID || NGP_IsShareableAction(remIt->first.c_str()))
 			continue;
 		for (Vec2StrIt remItor = remIt->second.vecSetToActionMap.begin();
 		     remItor != remIt->second.vecSetToActionMap.end(); ++remItor)

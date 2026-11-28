@@ -214,8 +214,18 @@ private:
 // [NGP] NGPlus level loading screen (NGPLoadingScreen.cpp, CRYGAME_DLL_SPEC 57).
 #include "NGPLoadingScreen.h"
 #include "NGPScorch.h"	// [NGP] burnt ground: marks go with the entities
+#include "NGPObjViewDist.h"	// [NGP] scenery draw distance: a changed one loads the level anew
 #include "NGPKillCam.h"	// [NGP] kill camera: reset on a load
+#include "NGPThirdPerson.h"	// [NGP] third person: the camera distance anew on a load
+#include "NGPCover.h"	// [NGP] cover: out of it on a load
+#include "NGPHold.h"	// [NGP] held AIs: reset on a load
+#include "NGPFpBody.h"	// [NGP] first-person body: reset on a load
+#include "NGPCharViewDist.h"	// [NGP] character view distance: reset on a load, the level's ratio in a save
+#include "NGPSoundOcclusion.h"	// [NGP] section 123: the loops followed go with the game left
+#include "NGPRoomReverb.h"	// [NGP] section 126: the voices and the tail go with the game left
 #include "NGPPhotoMode.h"	// [NGP] photo mode: reset on a load
+#include "NGPFlatTyre.h"	// [NGP] flat tyres: reset on a load
+#include "NGPBodyShadows.h"	// [NGP] body shadows: a save leaves NGPlus's shadow flag out (section 122)
 #include "NGPRunSaveName.h"	// [NGP] a New Game+ run's own save names (section 74)
 
 //////////////////////////////////////////////////////////////////////////
@@ -228,6 +238,35 @@ void SaveName(string &s, string &prof)
 	string profSafe = NGP_IsValidProfileName(prof.c_str()) ? prof : string("default");
 	s = "Mods/FarCryNGPlus/profiles/" + profSafe + "/savegames/" + s + ".sav"; // [NGP] mod-scoped saves
 };
+
+//////////////////////////////////////////////////////////////////////////
+// [NGP] Saved bodies (BODY_DISCOVERY_SPEC "Saves", CRYGAME_DLL_SPEC 93): a dead
+// AI whose Properties.ngp_save_body (every body NGPlus marks at the death)
+// or ngp_keep_body (a body nobody has found yet) is 1 is saved like a
+// living one, health 0 included; the loader makes its ragdoll
+// (KillCharacter) and NGP_LoadedDead finishes the death. Every other dead AI
+// is skipped as vanilla skips it.
+static bool NGP_KeepDeadInSave(IEntity *pEnt, CPlayer *pPlayer)
+{
+	if (!pEnt || !pPlayer || !pPlayer->IsAI() || pPlayer->IsMyPlayer())
+		return false;
+	IPhysicalEntity *pPhys = pEnt->GetPhysics();
+	if (!pPhys || pPhys->GetType() != PE_ARTICULATED)
+		return false;
+	IScriptObject *pSO = pEnt->GetScriptObject();
+	if (!pSO)
+		return false;
+	_SmartScriptObject pProps(GetISystem()->GetIScriptSystem(), true);
+	if (!pSO->GetValue("Properties", pProps))
+		return false;
+	int nKeep = 0;
+	if (pProps->GetValue("ngp_keep_body", nKeep) && nKeep == 1)
+		return true;
+	int nSave = 0;
+	if (pProps->GetValue("ngp_save_body", nSave) && nSave == 1)
+		return true;
+	return false;
+}
 
 //////////////////////////////////////////////////////////////////////////
 bool CXGame::SaveToStream(CStream &stm, Vec3d *pos, Vec3d *angles,string sFilename)
@@ -366,11 +405,13 @@ bool CXGame::SaveToStream(CStream &stm, Vec3d *pos, Vec3d *angles,string sFilena
 		CPlayer *pPlayer = NULL;
 
 		if(pEnt->GetContainer()) pEnt->GetContainer()->QueryContainerInterface(CIT_IPLAYER,(void**) &pPlayer);
-		if(pPlayer && pPlayer->m_stats.health<=0) continue;
+		// [NGP] a held body is saved (NGP_KeepDeadInSave), with health 0
+		bool bNGPKeepDead = pPlayer && NGP_KeepDeadInSave(pEnt, pPlayer);
+		if(pPlayer && pPlayer->m_stats.health<=0 && !bNGPKeepDead) continue;
 
-		// [kirill] 
+		// [kirill]
 		// fixme somtimes health of dead players somehow not 0 so let's make sure we don't save a dead guy
-		if(pPlayer && pEnt->GetPhysics() && pEnt->GetPhysics()->GetType()!=PE_LIVING) 
+		if(pPlayer && !bNGPKeepDead && pEnt->GetPhysics() && pEnt->GetPhysics()->GetType()!=PE_LIVING)
 		{
 			m_pSystem->GetILog()->Log("\001 WARNING, dead player [%s] has health %d ", pEnt->GetName(), pPlayer->m_stats.health );
 			continue;
@@ -406,9 +447,12 @@ bool CXGame::SaveToStream(CStream &stm, Vec3d *pos, Vec3d *angles,string sFilena
 		
 		stm.Write(pEnt->GetScale());
 		
-		stm.Write(pEnt->GetRndFlags());
+		// [NGP] less the stencil shadow flag NGPlus set (body shadows, section 122): a load starts without it
+		stm.Write(NGP_BodyShadowSavedFlags(pEnt, pEnt->GetRndFlags()));
 
 		unsigned char uViewDistRatio=(int)(pEnt->GetViewDistRatioNormilized()*100.0f);
+		// [NGP] a character whose ratio the view distance raised is saved with the level's own
+		uViewDistRatio = NGP_CharViewDistSavedRatio(pEnt, uViewDistRatio);
 		unsigned char uLodRatio=(int)(pEnt->GetLodRatioNormilized()*100.0f);
 
 		stm.Write(uViewDistRatio);
@@ -453,7 +497,9 @@ bool CXGame::SaveToStream(CStream &stm, Vec3d *pos, Vec3d *angles,string sFilena
 
 		WRITE_COOKIE_NO(stm,45);
 
-		if(pPlayer)
+		if(bNGPKeepDead)
+			stm.Write((int)0);										// [NGP] a held body: dead on load
+		else if(pPlayer)
 			stm.Write(pPlayer->m_stats.health);		// int
 		 else
 			stm.Write((int)0);										// int
@@ -756,6 +802,14 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 	NGP_ScorchClear(m_pSystem); // [NGP] burnt ground: the save's marks come back from its NGPlus record
 	NGP_PhotoReset(this, "save load"); // [NGP] no photo mode over the loaded game
 	NGP_ViewCamReset(this, "save load"); // [NGP] no kill camera over the loaded game
+	NGP_ThirdPersonReset(); // [NGP] third person: the camera distance anew
+	NGP_CoverReset();	// [NGP] cover: out of it
+	NGP_HoldResetAll(this, "save load"); // [NGP] no held AI across a load
+	NGP_FpBodyReset(); // [NGP] the first-person body looks the loaded character up
+	NGP_CharViewDistReset(); // [NGP] the loaded entities bring their saved ratios: the character view distance meets them anew
+	NGP_SoundOcclusionReset(); // [NGP] section 123: the loops followed go with the game left
+	NGP_RoomReverbReset(); // [NGP] section 126: the voices and the tail too
+	NGP_FlatTyresClear(); // [NGP] flat tyres: the loaded vehicles get theirs from the save's NGPlus record (section 119)
 
 	m_bIsLoadingLevelFromFile = true;
 	// [anton] make sure physical world has the most recent IsMultiplayer flag before loading
@@ -882,9 +936,10 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 
 	assert(pConsole);
 
-	// [NGP] burnt vegetation comes back only with the level (NGPScorchVeg.cpp): load it anew
+	// [NGP] burnt vegetation comes back only with the level (NGPScorchVeg.cpp), and the
+	// brushes take a new scenery draw distance only in a level load (NGPObjViewDist.cpp): load it anew
 	if(stricmp(g_LevelName->GetString(),sLevelName.c_str()) != 0 || !m_pServer || (stricmp(m_pServer->m_GameContext.strMission.c_str(),sMissionName.c_str()) != 0)
-		|| NGP_ScorchVegDirty(m_pSystem))
+		|| NGP_ScorchVegDirty(m_pSystem) || NGP_ObjViewDistStale())
 	{
 
 		m_pLog->LogToConsole("Loading %s / %s", sLevelName.c_str(), sMissionName.c_str());
@@ -1225,6 +1280,10 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 						stm.Read(sName,255);
 						pEnt->GetAI()->SetName(sName);
 					}
+					// [NGP] a held body (NGP_KeepDeadInSave): LoadGame gave it its
+					// weapon and health back; dead again, no weapon, no AI
+					if (health<=0 && pPlayer->IsAI())
+						pPlayer->NGP_LoadedDead();
 				};
 				break;
 			}
@@ -1487,12 +1546,9 @@ bool CXGame::Load(string sFileName)
 	m_pSystem->GetI3DEngine()->UnlockCGFResources();
 	//////////////////////////////////////////////////////////////////////////
 
-	// [NGP] Dismemberment: the lock above held every cached body through the
-	// load, the unlock let go of those nobody else holds, among them the cut
-	// models NGP_Dismember:Preload put in the body cache without a reference:
-	// the first cut after a checkpoint loaded its model's parts in the fight
-	// (a freeze on a rocket kill, 2026-10-20). NGP_Dismember:PreloadAll puts
-	// them in the cache again now, before the loaded game's first frame.
+	// [NGP] Dismemberment: the unlock above lets go of every cached body nobody
+	// else holds. The cut models are pinned (section 99), so this finds them
+	// cached; it loads what no AI preloaded before the loaded game's first frame.
 	if (ok)
 	{
 		_SmartScriptObject pNGPDismember(m_pScriptSystem, true);
@@ -1991,9 +2047,10 @@ bool CXGame::LoadFromStream_RELEASEVERSION(CStream &stm, bool isdemo, CScriptObj
 
 	assert(pConsole);
 
-	// [NGP] burnt vegetation comes back only with the level (NGPScorchVeg.cpp): load it anew
+	// [NGP] burnt vegetation comes back only with the level (NGPScorchVeg.cpp), and the
+	// brushes take a new scenery draw distance only in a level load (NGPObjViewDist.cpp): load it anew
 	if(stricmp(g_LevelName->GetString(),sLevelName.c_str()) != 0 || !m_pServer || (stricmp(m_pServer->m_GameContext.strMission.c_str(),sMissionName.c_str()) != 0)
-		|| NGP_ScorchVegDirty(m_pSystem))
+		|| NGP_ScorchVegDirty(m_pSystem) || NGP_ObjViewDistStale())
 	{
 
 		m_pLog->LogToConsole("Loading %s / %s", sLevelName.c_str(), sMissionName.c_str());
@@ -2538,9 +2595,10 @@ bool CXGame::LoadFromStream_PATCH_1(CStream &stm, bool isdemo, CScriptObjectStre
 
 	assert(pConsole);
 
-	// [NGP] burnt vegetation comes back only with the level (NGPScorchVeg.cpp): load it anew
+	// [NGP] burnt vegetation comes back only with the level (NGPScorchVeg.cpp), and the
+	// brushes take a new scenery draw distance only in a level load (NGPObjViewDist.cpp): load it anew
 	if(stricmp(g_LevelName->GetString(),sLevelName.c_str()) != 0 || !m_pServer || (stricmp(m_pServer->m_GameContext.strMission.c_str(),sMissionName.c_str()) != 0)
-		|| NGP_ScorchVegDirty(m_pSystem))
+		|| NGP_ScorchVegDirty(m_pSystem) || NGP_ObjViewDistStale())
 	{
 
 		m_pLog->LogToConsole("Loading %s / %s", sLevelName.c_str(), sMissionName.c_str());

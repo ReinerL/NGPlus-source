@@ -228,6 +228,24 @@ int NGP_WindowModeCurrent()
 	return s_nLastMode;
 }
 
+bool NGP_FocusBisectOff(char c)
+{
+	static char s_szOff[16] = "";
+	static bool s_bRead = false;
+	if (!s_bRead)
+	{
+		s_bRead = true;
+		DWORD n = GetEnvironmentVariableA("NGP_FOCUS_BISECT", s_szOff, sizeof(s_szOff));
+		if (!n || n >= sizeof(s_szOff))
+			s_szOff[0] = 0;
+		if (s_szOff[0])
+			NGP_ModeLog("NGP_FOCUS_BISECT=%s: left out%s%s%s", s_szOff, strchr(s_szOff, 'm') ? " the mouse capture" : "",
+				strchr(s_szOff, 'k') ? " the keys let go / keyboard taken again" : "",
+				strchr(s_szOff, 'c') ? " the cursor shown in the background" : "");
+	}
+	return c && strchr(s_szOff, c) != NULL;
+}
+
 void NGP_GetDesktopSize(int *pnWidth, int *pnHeight)
 {
 	RECT rc;
@@ -356,7 +374,8 @@ static LRESULT CALLBACK NGP_ModeWndProc(HWND hWnd, UINT nMsg, WPARAM wParam, LPA
 			break;
 		case WM_ACTIVATEAPP:
 			NGP_SwapGamma(wParam != 0);
-			NGP_CursorForBackground(wParam != 0);
+			if (!NGP_FocusBisectOff('c'))
+				NGP_CursorForBackground(wParam != 0);
 			break;
 		case WM_SETCURSOR:
 			if (!s_bAppActive && LOWORD(lParam) == HTCLIENT)

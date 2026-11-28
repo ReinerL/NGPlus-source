@@ -24,6 +24,7 @@
 #include <CryCharAnimationParams.h>
 #include <IAISystem.h>
 #include "NGPWeaponMaterials.h"	// [NGP] weapon materials on new models (InitModels)
+#include "NGPWeaponModels.h"	// [NGP] section 96 HD weapon models (InitModels)
 #include "NGPDismember.h"		// [NGP] dismemberment: the bone a hit took (ngp_bone)
 
 //////////////////////////////////////////////////////////////////////
@@ -671,6 +672,7 @@ bool CWeaponClass::InitModels()
 	const char* pszObject;
 	if(m_soWeaponClass->GetValue("object", pszObject))
 	{
+		pszObject = NGP_WeaponModelPath(pSystem, pszObject);	// [NGP] section 96 the HD model when on
 		//pLog->Log("WeaponClass '%s': Object -> '%s'", m_sName.c_str(), pszObject);
 		m_pObject = pSystem->GetI3DEngine()->MakeObject(pszObject);
 		m_sNGPObjectFile = pszObject;	// [NGP] weapon materials find the world model by file
@@ -680,6 +682,7 @@ bool CWeaponClass::InitModels()
 	const char* pszCharacter;
 	if(m_soWeaponClass->GetValue("character", pszCharacter))
 	{
+		pszCharacter = NGP_WeaponModelPath(pSystem, pszCharacter);	// [NGP] section 96 the HD model when on
 		//pLog->Log("WeaponClass '%s': Character -> '%s'", m_sName.c_str(), pszCharacter);
 		m_sNGPCharacterFile = pszCharacter;	// [NGP] weapon materials find the model's slots by file
 		m_pCharacter = pSystem->GetIAnimationSystem()->MakeCharacter(pszCharacter, ICryCharManager::nHintModelTransient);

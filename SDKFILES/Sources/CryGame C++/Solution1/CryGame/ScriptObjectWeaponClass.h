@@ -71,6 +71,7 @@ public:
 	int ResetAnimation(IFunctionHandler *pH);
 	int GetAnimationLength(IFunctionHandler *pH);
 	int GetCurAnimation(IFunctionHandler *pH);
+	int NGPAnimationTime(IFunctionHandler *pH);	// [NGP] time of the layer-0 animation (CRYGAME_DLL_SPEC section 86)
 	int IsAnimationRunning(IFunctionHandler *pH);
 	int GetPos(IFunctionHandler *pH);
 

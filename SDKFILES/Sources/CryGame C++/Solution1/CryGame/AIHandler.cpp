@@ -728,6 +728,31 @@ IScriptObject *CAIHandler::GetMostLikelyTable( IScriptObject *table )
 }
 
 //////////////////////////////////////////////////////////////////////
+// [NGP] The mercs' callouts (CRYGAME_DLL_SPEC section 107,
+// AI_BEHAVIOUR_SPEC.md "Callouts"): before a readability line plays,
+// NGP_MercCallouts:EngineLine(entity, text, soundFile) may hold it back
+// (it returns 2) while another merc near the speaker talks. Without the
+// module, on a script error or on any other answer the line plays as in
+// vanilla.
+static bool NGPCalloutGate(IScriptSystem *pSS, IEntity *pEntity, const char *szText, const char *szSound)
+{
+	if (!pSS || !pEntity || !pEntity->GetScriptObject())
+		return true;
+	_SmartScriptObject pCallouts(pSS, true);
+	if (!pSS->GetGlobalValue("NGP_MercCallouts", pCallouts))
+		return true;
+	if (!pSS->BeginCall("NGP_MercCallouts", "EngineLine"))
+		return true;
+	pSS->PushFuncParam(pCallouts);
+	pSS->PushFuncParam(pEntity->GetScriptObject());
+	pSS->PushFuncParam(szText ? szText : "");
+	pSS->PushFuncParam(szSound ? szSound : "");
+	int nRet = 1;
+	pSS->EndCall(nRet);
+	return nRet != 2;
+}
+
+//////////////////////////////////////////////////////////////////////
 void	CAIHandler::DoReadibilityPack( const char* text )
 {
 	FUNCTION_PROFILER( m_pGame->GetSystem(),PROFILE_AI );
@@ -780,7 +805,7 @@ void	CAIHandler::DoReadibilityPack( const char* text )
 			IScriptObject *pMostLikelyTable=0;
 			if(pMostLikelyTable = GetMostLikelyTable( pSoundDirective ))
 			{
-			const char*	sndName;
+			const char*	sndName = 0;	// [NGP] read by the callout gate before the play
 			int volume;
 			float min;
 			float max;
@@ -824,6 +849,10 @@ void	CAIHandler::DoReadibilityPack( const char* text )
 						}
 					}
 				}
+
+				// [NGP] the mercs' callouts may hold the line back (section 107)
+				if (!bSkipSound && !NGPCalloutGate(m_pScriptSystem, m_pEntity, text, sndName))
+					bSkipSound = true;
 
 				if (!bSkipSound)
 				{

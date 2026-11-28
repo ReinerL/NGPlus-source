@@ -29,6 +29,7 @@
 #include "ScriptObjectVector.h"
 #include "FireType.h"
 #include "SynchedRandomSeed.h"			// CSynchedRandomSeed
+#include "NGPAIAimRules.h"				// [NGP] NGPAimState (the AI aim model)
 
 //////////////////////////////////////////////////////////////////////
 #define BITMASK_PLAYER				1 
@@ -384,6 +385,7 @@ public:
 	
 	//deathType - head/body hit
 	void StartDie( const Vec3& hitImpuls, const Vec3 hitPoint, int partid, const int deathType );
+	void NGP_LoadedDead();	// [NGP] a held body loaded from a save: dead again (GameLoading.cpp)
 
 	bool HasCollided();
 
@@ -450,6 +452,7 @@ public:
 
 	int MakeWeaponAvailable(int nWeaponID, bool bAvailable);
 	bool NGPSetWeaponSlot(int nSlot, int nWeaponID);	// [NGP] inventory: owned weapon into slot 0..3
+	bool NGPOwnWeapon(int nWeaponID, bool bOwn);	// [NGP] heal: own a weapon without a slot
 
 	CWeaponClass* GetSelectedWeapon() const;
 
@@ -952,6 +955,14 @@ private:
 	eStance			m_CurStance;						
 	bool			m_Running;							
 	bool			m_Sprinting;						
+	// [NGP] The Hold Breath key as this client's input has it, whatever weapon is
+	// in hand (m_stats.holding_breath is the sniper rifle's alone): the RL scope's
+	// target lock (CRYGAME_DLL_SPEC section 109, ZOOM_MASKS_SPEC.md "RL target lock").
+	bool			m_bNGPBreathKey;
+	// [NGP] Something in the hands (NGP_Drag, Lua's cnt.ngp_no_cycle): the next /
+	// previous weapon actions (the mouse wheel) switch nothing, the wheel moves
+	// the carried thing (CRYGAME_DLL_SPEC section 131, DRAG_SPEC.md).
+	bool			m_bNGPNoCycle;
 
 	StaminaTable	m_StaminaTable;
 	
@@ -1169,10 +1180,62 @@ public:
 	//! the way down while bVisible; returns the layer speed to set.
 	float NGPLadderAnim(float fVelZ, bool bVisible);
 
+	// [NGP] A held AI (CRYGAME_DLL_SPEC section 90, NGPHold.h): another character's bone
+	// holds it; NGP_HoldApplyAll places it there every client update.
+	bool  m_bNGPHeld;				//!< held: no gravity, movement, turning or fire of its own
+	EntityId m_nNGPHolder;			//!< the holder's entity
+	char  m_szNGPHolderBone[64];	//!< the holder's bone it hangs from (NGP_HOLD_BONE_LEN)
+	char  m_szNGPHeldBone[64];		//!< its own bone placed there
+	Vec3  m_vNGPHeldOffset;			//!< from the holder's bone, in the holder's entity frame (m)
+	float m_fNGPHeldYaw;			//!< its yaw minus the holder's (degrees)
+	float m_fNGPHeldBlend;			//!< seconds from where it stood to the bone
+	float m_fNGPHeldT0;				//!< game time the hold began
+	Vec3  m_vNGPHeldFrom;			//!< its position when the hold began
+	float m_fNGPHeldFromYaw;		//!< its yaw then
+	float m_fNGPHeldStamp;			//!< game time of the last cnt:NGPHold (watchdog)
+	int   m_nNGPHeldWeapon;			//!< the weapon put away at the hold, -1 none
+	bool  m_bNGPHeldColl;			//!< the living cylinder's collision flags were taken off
+	bool  m_bNGPHeldPlayer;			//!< the held one is the player: his own look kept, the camera moved with him
+	unsigned m_nNGPHeldFlags;		//!< its flags then
+	unsigned m_nNGPHeldColliderFlags;	//!< its collider flags then
+	// [NGP] The held player's locked view (cnt:NGPHoldView, NGPHold.h): his camera at the
+	// holder's bone plus m_vNGPHeldCamOffset, looking at its m_szNGPHeldLookBone plus
+	// m_vNGPHeldLookOffset (both in the holder's entity frame, m); his angles and shots follow.
+	bool  m_bNGPHeldView;			//!< the view is locked
+	char  m_szNGPHeldLookBone[64];	//!< the holder's bone the view looks at (NGP_HOLD_BONE_LEN)
+	Vec3  m_vNGPHeldCamOffset;		//!< the camera from the holder's bone
+	Vec3  m_vNGPHeldLookOffset;		//!< the point looked at from the look bone
+	float m_fNGPHeldViewT0;			//!< game time the lock began
+	float m_fNGPHeldViewBlend;		//!< seconds from his own view to the locked one
+	Vec3  m_vNGPHeldViewFrom;		//!< his view angles when it began
+	Vec3  m_vNGPHeldViewPos;		//!< the locked view's position now (his shots start there)
+	Vec3  m_vNGPHeldViewAngles;		//!< and its angles
+	//! [NGP] A held AI let go: gravity, movement and collisions back, the velocity 0, the
+	//! weapon put away at the hold back when bSelectWeapon and it lives.
+	void NGPReleaseHold(bool bSelectWeapon);
+
 	// [NGP] Character decals (CRYGAME_DLL_SPEC section 82): OnDraw draws the body
 	// with its LOD distances this many times farther; 1 until a decal lies on it
 	// (Game:NGPCharDecalLod).
 	float m_fNGPDecalLodScale;
+
+	// [NGP] The AI aim model (CRYGAME_DLL_SPEC section 104, NGPAIAim.h): an AI's aim
+	// clocks and this frame's offset; CalculateAccuracyFactor multiplies its cone by
+	// m_NGPAim.fSpreadMul.
+	NGPAimState m_NGPAim;
+	// [NGP] AI snipers (CRYGAME_DLL_SPEC section 105, cnt:NGPSniper): 0 vanilla, 1 it
+	// aims and holds the trigger (its scope glints), 2 it may fire one shot
+	// (UpdateWeapon counts it and takes the permit back to 1).
+	int   m_nNGPSniper;
+	int   m_nNGPSniperShots;		//!< shots fired with the permit (Lua sees each new one)
+	float m_fNGPSniperStamp;		//!< game time of the last cnt:NGPSniper (the watchdog: 2 s)
+	// [NGP] Wounded mercs limp (CRYGAME_DLL_SPEC section 108, cnt:NGPLimp, NGPLimpRules.h):
+	// this AI limps whatever the global p_limp says, only standing.
+	bool  m_bNGPLimp;
+	// [NGP] Disarmed mercs' clips (CRYGAME_DLL_SPEC section 117, cnt:NGPUnarmed,
+	// NGPUnarmedRules.h): this AI's gun was shot out of his hands: <clip>_ngpun on
+	// layer 0, no aim clips on layer 1.
+	bool  m_bNGPUnarmed;
 
 private:
 

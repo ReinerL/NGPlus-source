@@ -23,8 +23,10 @@
 #include "ScriptObjectVector.h"
 #include "XEntityProcessingCmd.h"
 #include <CryCharAnimationParams.h>
+#include "NGPLimpRules.h"	// [NGP] wounded mercs limp (section 108)
 #include <float.h>
 #include <IAISystem.h>
+#include "NGPAIAim.h"			// [NGP] the AI aim model
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -166,6 +168,19 @@ int CXPuppetProxy::Update(SOBJECTSTATE *state)
 
 	Vec3d angles = m_pEntity->GetAngles(1);
     
+	if (m_pPlayer && m_pPlayer->m_bNGPHeld)
+	{
+		// [NGP] held by another character's bone (NGPHold.h): NGP_HoldApplyAll places it;
+		// no movement, turning or fire of its own, and calm once let go (as the ladder below)
+		m_pPlayer->m_stats.firing = false;
+		m_pPlayer->m_stats.jumping = false;
+		m_pPlayer->m_bInertiaOverride = true;
+		m_pPlayer->m_vLastMotionDir.Set(0,0,0);
+		m_nLastBodyPos = -1;
+		if (m_fMovementRestrictionDuration > 0)
+			m_fMovementRestrictionDuration -= m_pGame->GetSystem()->GetITimer()->GetFrameTime();
+	}
+	else
 	if (m_pPlayer && (m_pPlayer->m_stats.onLadder || m_pPlayer->m_bNGPLadderMove) && !m_pEntity->IsBound()
 		&& m_pGame->cv_game_AllowAIMovement->GetIVal())	// [NGP] AI ladders
 	{
@@ -311,7 +326,8 @@ int CXPuppetProxy::Update(SOBJECTSTATE *state)
 
 			motion.dir *= m_fForwardSpeed;
 			
-			if( m_pPlayer->m_stats.bIsLimping )
+			// [NGP] section 108: a crouching or prone AI of the NGP limp keeps its own speed
+			if( NGPLimpSpeed(m_pPlayer->m_stats.bIsLimping, m_pPlayer->m_bNGPLimp, state->bodystate) )
 			{
 				motion.dir*=.73f;
 			}
@@ -448,6 +464,14 @@ int CXPuppetProxy::Update(SOBJECTSTATE *state)
 				fireangles -= m_pEntity->GetPos();
 			}
 
+			// [NGP] The AI aim model (CRYGAME_DLL_SPEC section 104, AI_AIM_SPEC.md): a
+			// shot at the visible player aimed from his true position. A mounted gun
+			// or a vehicle seat shoots along the entity's angles: vanilla.
+			if (!m_pPlayer->m_pMountedWeapon && !m_pPlayer->GetVehicle())
+				NGP_AIAimFire(m_pGame, m_pPlayer, m_pEntity, state, fireangles);
+			else
+				m_pPlayer->m_NGPAim.fSpreadMul = 1.0f;
+
 			fireangles = ConvertVectorToCameraAngles(fireangles);
 			m_pPlayer->m_vDEBUGAIFIREANGLES = fireangles;
 
@@ -573,7 +597,8 @@ int CXPuppetProxy::Update(SOBJECTSTATE *state)
 		{
 			case -10:
 				// throw a grenade
-				if (m_pPlayer && !m_pPlayer->m_stats.onLadder && !m_pPlayer->m_bNGPLadderMove)	// [NGP] AI ladders: not from a ladder
+				if (m_pPlayer && !m_pPlayer->m_stats.onLadder && !m_pPlayer->m_bNGPLadderMove	// [NGP] AI ladders: not from a ladder
+					&& !m_pPlayer->m_bNGPHeld)	// [NGP] nor from a hand that holds it
 				{
 					Vec3d firepos,fireangles;
 					firepos = m_pPlayer->GetEntity()->GetPos();
@@ -588,6 +613,8 @@ int CXPuppetProxy::Update(SOBJECTSTATE *state)
 				break;
 		}
 
+		if (m_pPlayer)	// [NGP] the AI aim model: the player's bullets near it suppress it
+			NGP_AIAimSignal(m_pGame, m_pPlayer, szText, pSender);
 		SendSignal(signal,szText,pSender);		
 		}
 	}

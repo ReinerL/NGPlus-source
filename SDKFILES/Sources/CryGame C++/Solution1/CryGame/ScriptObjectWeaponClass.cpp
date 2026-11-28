@@ -165,6 +165,7 @@ void CScriptObjectWeaponClass::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectWeaponClass,ResetAnimation);
 	REG_FUNC(CScriptObjectWeaponClass,GetAnimationLength);
 	REG_FUNC(CScriptObjectWeaponClass,GetCurAnimation);
+	REG_FUNC(CScriptObjectWeaponClass,NGPAnimationTime);	// [NGP] section 86
 	REG_FUNC(CScriptObjectWeaponClass,IsAnimationRunning);
 	REG_FUNC(CScriptObjectWeaponClass,GetPos);
 
@@ -380,6 +381,44 @@ int CScriptObjectWeaponClass::GetCurAnimation(IFunctionHandler *pH)
 	}
 
 	return pH->EndFunction();
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] weapon.cnt:NGPAnimationTime([seconds]): the time into the animation
+// playing on layer 0 of the first-person model, set first when `seconds` is
+// given (ICryCharInstance::SetLayerTime, which poses the bones at once, and
+// GetLayerTime). The layer's time runs in the animation file's own range,
+// which starts at the clip's first key (the grenade throw clips at frame
+// 345 and later), so both are counted from IAnimationSet::GetStart of the
+// playing clip. ThrowHold.lua holds the grenade throw clip at its wind-up
+// while the grenade cooks (CRYGAME_DLL_SPEC section 86). nil without a
+// character or with no animation on it: CryModelState grows its layers on
+// demand and indexes them unchecked, so layer 0 is touched only while an
+// animation runs.
+int CScriptObjectWeaponClass::NGPAnimationTime(IFunctionHandler *pH)
+{
+	ICryCharInstance *pChar = m_pWeaponClass->GetCharacter();
+	if (!pChar)
+		return pH->EndFunctionNull();
+	const char *szCur = pChar->GetCurAnimation();
+	if (!szCur || szCur[0] == '\0')
+		return pH->EndFunctionNull();
+	float fStart = 0.0f;
+	ICryAnimationSet *pSet = pChar->GetModel() ? pChar->GetModel()->GetAnimationSet() : NULL;
+	if (pSet)
+	{
+		int nAnim = pSet->Find(szCur);
+		if (nAnim >= 0)
+			fStart = pSet->GetStart(nAnim);
+	}
+	if (pH->GetParamCount() > 0)
+	{
+		float fTime = 0.0f;
+		if (!pH->GetParam(1, fTime) || !(fTime >= 0.0f && fTime < 1000.0f))	// NaN too
+			return pH->EndFunctionNull();
+		pChar->SetLayerTime(0, fStart + fTime);
+	}
+	return pH->EndFunction(pChar->GetLayerTime(0) - fStart);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -993,6 +1032,22 @@ int CScriptObjectWeaponClass::DrawScopeFlare(IFunctionHandler *pH)
 	if (!pITable->BeginSetGetChain())
 		return pH->EndFunction(-1);
 
+	// [NGP] AI snipers' glint in single player (CRYGAME_DLL_SPEC section 105,
+	// AI_AIM_SPEC.md "Snipers"): with `ngp` = 1 the flare is drawn indoors too,
+	// its colour (the sun's) no darker than `ngp_min_light` (0..1, a night has
+	// no sun), it shows while the scope points within `ngp_cone` degrees of
+	// the player whatever way he looks (vanilla MP also weighs his view), and
+	// the call returns that facing 0..1 before the flicker (NGP_AISniper counts
+	// the glint's time by it). Without `ngp` it is vanilla. Every return ends
+	// the chain it began.
+	int nNGP = 0;
+	float fNGPMinLight = 0.0f;
+	float fNGPCone = 30.0f;
+	pITable->GetValueChain("ngp", nNGP);
+	pITable->GetValueChain("ngp_min_light", fNGPMinLight);
+	pITable->GetValueChain("ngp_cone", fNGPCone);
+	float fNGPBarrel = 0.0f;
+
 	CDLight DynLight;
 
 	const char *sShaderName=NULL;
@@ -1027,30 +1082,42 @@ int CScriptObjectWeaponClass::DrawScopeFlare(IFunctionHandler *pH)
 	if (pITable->GetValueChain("shooterid", shooterid))
 	{
 		pShooter = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(shooterid);
-		assert(pShooter);
-		if (pShooter->GetEntityVisArea() != 0)
+		if (!pShooter)	// [NGP] a shooter removed since (vanilla asserted)
+		{
+			pITable->EndSetGetChain();
+			return pH->EndFunction();
+		}
+		if (pShooter->GetEntityVisArea() != 0 && !nNGP)
+		{
+			pITable->EndSetGetChain();
 			return pH->EndFunction();	
+		}
 
 		IEntity* pPlayer = m_pGame->GetMyPlayer();
 
-		if (pPlayer == NULL)
+		if (pPlayer == NULL || pPlayer == pShooter)
+		{
+			pITable->EndSetGetChain();
 			return pH->EndFunction();
-
-		if (pPlayer == pShooter)
-			return pH->EndFunction();	
+		}
 
 		CPlayer *pShooterPlayer=NULL;
 		if (pShooter->GetContainer()) pShooter->GetContainer()->QueryContainerInterface(CIT_IPLAYER,(void**) &pShooterPlayer);
-		assert(pShooterPlayer);
 		
 		// position flare relative to weapon_bone
-		if (pShooter->GetCharInterface()->GetCharacter(0) == NULL)
+		if (!pShooterPlayer || pShooter->GetCharInterface()->GetCharacter(0) == NULL)
+		{
+			pITable->EndSetGetChain();
 			return pH->EndFunction();	
+		}
 
 		ICryBone *pBone = pShooter->GetCharInterface()->GetCharacter(0)->GetBoneByName("weapon_bone");
 
 		if (!pBone)
+		{
+			pITable->EndSetGetChain();
 			return pH->EndFunction();	
+		}
 
 		Vec3 rot = pShooterPlayer->GetActualAngles();
 		rot.x = 0;
@@ -1067,15 +1134,23 @@ int CScriptObjectWeaponClass::DrawScopeFlare(IFunctionHandler *pH)
 		Vec3 diff = pShooter->GetPos() - pPlayer->GetPos();
 		diff.Normalize();
 
-		factor = fabs(2.0f * (vPlayerDir.Dot(diff) - 0.3f)); 
-		factor = FClamp(factor, 0, 1); 
-		factor = -vShooterDir.Dot(diff) * factor;  
+		if (nNGP)
+			factor = -vShooterDir.Dot(diff);
+		else
+		{
+			factor = fabs(2.0f * (vPlayerDir.Dot(diff) - 0.3f)); 
+			factor = FClamp(factor, 0, 1); 
+			factor = -vShooterDir.Dot(diff) * factor;  
+		}
 
-		const float fAngle=30.0f * gf_DEGTORAD;		// -30..30
+		float fAngle=30.0f * gf_DEGTORAD;		// -30..30
+		if (nNGP && fNGPCone > 1.0f && fNGPCone < 89.0f)
+			fAngle = fNGPCone * gf_DEGTORAD;
 
 		float fAngleCos=cry_cosf(fAngle);
 
 		factor = (factor-fAngleCos)/(1.0f-fAngleCos);
+		fNGPBarrel = FClamp(factor, 0, 1);
 
 		float f=m_pGame->GetSystem()->GetITimer()->GetCurrTime()*7.0f;
 
@@ -1087,14 +1162,26 @@ int CScriptObjectWeaponClass::DrawScopeFlare(IFunctionHandler *pH)
 			factor = 0;
 		
 		if (!pITable->GetValueChain( "orad",DynLight.m_fRadius))
+		{
+			pITable->EndSetGetChain();
 			return pH->EndFunction();	
+		}
 
     if (!pITable->GetValueChain( "coronaScale", DynLight.m_fCoronaScale))
-      return pH->EndFunction();	
+		{
+			pITable->EndSetGetChain();
+			return pH->EndFunction();	
+		}
 
 		DynLight.m_fCoronaScale*= factor;
 
 		Vec3 vSunColor = m_pGame->GetSystem()->GetI3DEngine()->GetSunColor();
+		if (nNGP && fNGPMinLight > 0.0f)
+		{
+			vSunColor.x = __max(vSunColor.x, fNGPMinLight);
+			vSunColor.y = __max(vSunColor.y, fNGPMinLight);
+			vSunColor.z = __max(vSunColor.z, fNGPMinLight);
+		}
     DynLight.m_Color = CFColor (vSunColor.x, vSunColor.y, vSunColor.z) * 1.0f * DynLight.m_fCoronaScale;      
 		DynLight.m_Color.Clamp();
 
@@ -1111,7 +1198,7 @@ int CScriptObjectWeaponClass::DrawScopeFlare(IFunctionHandler *pH)
 
 	pITable->EndSetGetChain();
 
-	return pH->EndFunction();	
+	return pH->EndFunction(fNGPBarrel);
 }
 
 //////////////////////////////////////////////////////////////////////

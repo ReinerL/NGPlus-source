@@ -27,6 +27,8 @@
 #include "XVehicle.h"
 #include "ScriptObjectVector.h"
 #include <ICryAnimation.h>
+#include "NGPHold.h"		// [NGP] held AIs
+#include "NGPAIAim.h"		// [NGP] the AI aim model (cnt:NGPAimState)
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -147,6 +149,7 @@ void CScriptObjectPlayer::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectPlayer,MakeWeaponAvailable);
 	REG_FUNC(CScriptObjectPlayer,NGPSetWeaponSlot);		// [NGP] inventory
 	REG_FUNC(CScriptObjectPlayer,NGPPrevWeapon);		// [NGP] inventory: weapon before a vehicle seat
+	REG_FUNC(CScriptObjectPlayer,NGPOwnWeapon);		// [NGP] heal: a weapon owned without a slot
 	REG_FUNC(CScriptObjectPlayer,SelectFirstWeapon);
 	REG_FUNC(CScriptObjectPlayer,StartFire);
 	REG_FUNC(CScriptObjectPlayer,PlaySound);
@@ -185,6 +188,15 @@ void CScriptObjectPlayer::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectPlayer,UseLadder);
 	REG_FUNC(CScriptObjectPlayer,NGPLadderMove);		// [NGP] AI ladders
 	REG_FUNC(CScriptObjectPlayer,NGPLadderInfo);		// [NGP] AI ladders
+	REG_FUNC(CScriptObjectPlayer,NGPHold);			// [NGP] held AI
+	REG_FUNC(CScriptObjectPlayer,NGPHoldView);		// [NGP] the held player's locked view
+	REG_FUNC(CScriptObjectPlayer,NGPHoldRelease);	// [NGP] held AI
+	REG_FUNC(CScriptObjectPlayer,NGPHoldInfo);		// [NGP] held AI
+	REG_FUNC(CScriptObjectPlayer,NGPKeepBody);		// [NGP] mutants eat a body
+	REG_FUNC(CScriptObjectPlayer,NGPAimState);		// [NGP] the AI aim model (section 104)
+	REG_FUNC(CScriptObjectPlayer,NGPSniper);		// [NGP] AI snipers (section 105)
+	REG_FUNC(CScriptObjectPlayer,NGPLimp);		// [NGP] wounded mercs limp (section 108)
+	REG_FUNC(CScriptObjectPlayer,NGPUnarmed);		// [NGP] disarmed mercs' clips (section 117)
 	REG_FUNC(CScriptObjectPlayer,GetCrosshairState);
 	REG_FUNC(CScriptObjectPlayer,ResetCamera);
 	REG_FUNC(CScriptObjectPlayer,ResetRotateHead);
@@ -251,6 +263,18 @@ void CScriptObjectPlayer::InitializeTemplate(IScriptSystem *pSS)
 	RegisterProperty( "breath",PROPERTY_TYPE_FLOAT,offsetof(CPlayer,m_StaminaTable.BreathHUD));
 	RegisterProperty( "modelhidden",PROPERTY_TYPE_BOOL,offsetof(CPlayer,m_stats.bModelHidden));
 	RegisterProperty( "SafeMntAngZ",PROPERTY_TYPE_FLOAT,offsetof(CPlayer,m_vSafeAngAtMountedWeapon.z));
+	// [NGP] The sprint key held while running with stamina left (CPlayer's own
+	// flag, set every input frame). Read by the iron-sight aiming: a sprint
+	// that starts ends the aim (ADS_SPEC.md). `running` alone is the run mode,
+	// on whenever the player walks without the walk key.
+	RegisterProperty( "ngp_sprinting",PROPERTY_TYPE_BOOL,offsetof(CPlayer,m_Sprinting));
+	// [NGP] The Hold Breath key held, for every weapon (`holding_breath` is set
+	// only for a weapon that allows it: the sniper rifle). The RL scope's target
+	// lock takes a press of it (ZOOM_MASKS_SPEC.md "RL target lock").
+	RegisterProperty( "ngp_breath_key",PROPERTY_TYPE_BOOL,offsetof(CPlayer,m_bNGPBreathKey));
+	// [NGP] section 131: 1 while NGP_Drag holds a thing: the next / previous
+	// weapon actions (the mouse wheel) switch nothing (DRAG_SPEC.md).
+	RegisterProperty( "ngp_no_cycle",PROPERTY_TYPE_BOOL,offsetof(CPlayer,m_bNGPNoCycle));
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -349,6 +373,138 @@ int CScriptObjectPlayer::NGPPrevWeapon(IFunctionHandler *pH)
 	if (m_pPlayer->m_PrevWeaponID < 0)
 		return pH->EndFunctionNull();
 	return pH->EndFunction(m_pPlayer->m_PrevWeaponID);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] The heal (HEAL_SPEC.md): a weapon owned without a slot (the bare
+// arms of the bandage, NGPBandage); 0 takes it away. Usage:
+// cnt:NGPOwnWeapon(classid, 1 / 0) -> 1, or nil for an unknown class.
+int CScriptObjectPlayer::NGPOwnWeapon(IFunctionHandler *pH)
+{
+	CHECK_PARAMETERS(2);
+	int nClassId = 0;
+	int nOwn = 0;
+	pH->GetParam(1, nClassId);
+	pH->GetParam(2, nOwn);
+	if (!m_pPlayer->NGPOwnWeapon(nClassId, nOwn == 1))
+		return pH->EndFunctionNull();
+	return pH->EndFunction(1);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Mutants eat (AI_BEHAVIOUR_SPEC.md "Mutants eat"): a dead AI's body
+// stays at least `seconds` more. CPlayer::UpdateDead removes it once
+// m_fDeathTimer (p_deathtime from StartDie) has run out and it was not drawn
+// for 120 frames; a longer timer holds it while chimps eat it. Usage:
+// cnt:NGPKeepBody(seconds) -> the timer, or nil for a living body, the
+// player's or one with no timer (multiplayer, not dead yet).
+// cnt:NGPKeepBody(seconds, 1): the timer set to `seconds` even when shorter
+// (a held body let go: BODY_DISCOVERY_SPEC "Saves").
+int CScriptObjectPlayer::NGPKeepBody(IFunctionHandler *pH)
+{
+	int nParams = pH->GetParamCount();
+	if (nParams < 1 || nParams > 2)
+		return pH->EndFunctionNull();
+	float fSec = 0;
+	pH->GetParam(1, fSec);
+	int nExact = 0;
+	if (nParams == 2)
+		pH->GetParam(2, nExact);
+	if (!m_pPlayer->m_bIsAI || m_pPlayer->m_stats.health > 0 || m_pPlayer->m_fDeathTimer < 0.0f)
+		return pH->EndFunctionNull();
+	if (nExact == 1 || fSec > m_pPlayer->m_fDeathTimer)
+		m_pPlayer->m_fDeathTimer = fSec;
+	return pH->EndFunction(m_pPlayer->m_fDeathTimer);
+}
+
+// [NGP] cnt:NGPAimState(): an AI's aim model state (CRYGAME_DLL_SPEC section
+// 103, NGPAIAim.h), for the autotests and the debug log: acquired (1 / 0),
+// seen, unseen, fire, still (s), supp (0..1), foliage (1 / 0), walk (m now),
+// lead (share now), spread_mul, err_mul, off_x, off_y (this frame's offset,
+// m), sniper (the mode), shots. nil for the player.
+int CScriptObjectPlayer::NGPAimState(IFunctionHandler *pH)
+{
+	if (!m_pPlayer->m_bIsAI)
+		return pH->EndFunctionNull();
+	const ::NGPAimState &s = m_pPlayer->m_NGPAim;	// :: -- the method shares the struct's name
+	const NGPAimParams &p = NGP_AIAimParams();
+	_SmartScriptObject pObj(m_pScriptSystem);
+	pObj->SetValue("on", p.nOn);
+	pObj->SetValue("acquired", s.nAcquired);
+	pObj->SetValue("seen", s.fSeen);
+	pObj->SetValue("unseen", s.fUnseen);
+	pObj->SetValue("fire", s.fFire);
+	pObj->SetValue("still", s.fStill);
+	pObj->SetValue("supp", s.fSupp);
+	pObj->SetValue("foliage", s.nFoliage);
+	pObj->SetValue("walk", NGP_AimWalk(s, p));
+	pObj->SetValue("lead", NGP_AimLead(s, p));
+	pObj->SetValue("spread_mul", s.fSpreadMul);
+	pObj->SetValue("err_mul", s.fErrMul);
+	pObj->SetValue("off_x", s.fOffX);
+	pObj->SetValue("off_y", s.fOffY);
+	pObj->SetValue("sniper", m_pPlayer->m_nNGPSniper);
+	pObj->SetValue("shots", m_pPlayer->m_nNGPSniperShots);
+	return pH->EndFunction(*pObj);
+}
+
+// [NGP] cnt:NGPSniper([mode]) (CRYGAME_DLL_SPEC section 105, AI_AIM_SPEC.md
+// "Snipers"): an AI's sniper mode, 0 vanilla, 1 it aims and holds the
+// trigger, 2 it may fire one shot (UpdateWeapon counts the shot and takes
+// the permit back to 1). Every call with a mode keeps it 2 s (the watchdog);
+// returns the shots counted so far. Without a mode it only reads them. nil
+// for the player.
+int CScriptObjectPlayer::NGPSniper(IFunctionHandler *pH)
+{
+	if (!m_pPlayer->m_bIsAI)
+		return pH->EndFunctionNull();
+	if (pH->GetParamCount() >= 1)
+	{
+		int nMode = 0;
+		pH->GetParam(1, nMode);
+		if (nMode < 0 || nMode > 2)
+			nMode = 0;
+		m_pPlayer->m_nNGPSniper = nMode;
+		m_pPlayer->m_fNGPSniperStamp = m_pPlayer->GetCurrTime();
+	}
+	return pH->EndFunction(m_pPlayer->m_nNGPSniperShots);
+}
+
+// [NGP] cnt:NGPLimp([on]) (CRYGAME_DLL_SPEC section 108, AI_BEHAVIOUR_SPEC.md
+// "Wounded mercs"): an AI's own limp, 1 on, 0 off, over the global p_limp
+// (NGPLimpRules.h: standing limp clips, 0.73 of the forward speed; crouch and
+// prone as usual). Returns 1 / 0 (limping by this switch); without an
+// argument it only reads. nil for the player.
+int CScriptObjectPlayer::NGPLimp(IFunctionHandler *pH)
+{
+	if (!m_pPlayer->m_bIsAI)
+		return pH->EndFunctionNull();
+	if (pH->GetParamCount() >= 1)
+	{
+		int nOn = 0;
+		pH->GetParam(1, nOn);
+		m_pPlayer->m_bNGPLimp = (nOn == 1);
+	}
+	return pH->EndFunction(m_pPlayer->m_bNGPLimp ? 1 : 0);
+}
+
+// [NGP] cnt:NGPUnarmed([on]) (CRYGAME_DLL_SPEC section 117, WEAPON_KNOCKOUT_SPEC.md
+// "Clips"): an AI whose gun was shot out of his hands, 1, or armed again, 0
+// (NGPUnarmedRules.h: the model's <clip>_ngpun on layer 0 where it has one, no
+// aim clips on layer 1). The engine does not save it: WeaponKnock.lua sets it
+// again after a load. Returns 1 / 0; without an argument it only reads. nil
+// for the player.
+int CScriptObjectPlayer::NGPUnarmed(IFunctionHandler *pH)
+{
+	if (!m_pPlayer->m_bIsAI)
+		return pH->EndFunctionNull();
+	if (pH->GetParamCount() >= 1)
+	{
+		int nOn = 0;
+		pH->GetParam(1, nOn);
+		m_pPlayer->m_bNGPUnarmed = (nOn == 1);
+	}
+	return pH->EndFunction(m_pPlayer->m_bNGPUnarmed ? 1 : 0);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -2547,6 +2703,79 @@ int CScriptObjectPlayer::NGPLadderInfo(IFunctionHandler *pH)
 	ICryCharInstance *pChar = pIChar ? pIChar->GetCharacter(0) : NULL;
 	if (pChar)
 		pObj->SetValueChain("at", pChar->GetLayerTime(0));
+	pObj->EndSetGetChain();
+	return pH->EndFunction(*pObj);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] Held AI (CRYGAME_DLL_SPEC section 90, NGPHold.h): another character's bone
+// holds this AI. cnt:NGPHold(holder_id, holder_bone, own_bone, ox, oy, oz, yaw, blend,
+// holster): its own_bone at the holder's bone plus (ox, oy, oz) m in the holder's
+// entity frame, its yaw the holder's plus yaw degrees, moved there over blend s the
+// first time, its weapon put away when holster is 1. Call it again every frame the
+// hold goes on (watchdog NGP_HOLD_WATCHDOG s). 1, or nil for the player, a bad
+// value, an unknown holder or bone, a physics that is not living.
+int CScriptObjectPlayer::NGPHold(IFunctionHandler *pH)
+{
+	if (pH->GetParamCount() < 9)
+		return pH->EndFunctionNull();
+	int nHolder = 0, nHolster = 0;
+	const char *szHolderBone = NULL, *szOwnBone = NULL;
+	float ox = 0, oy = 0, oz = 0, fYaw = 0, fBlend = 0;
+	if (!(pH->GetParam(1, nHolder) && pH->GetParam(2, szHolderBone) && pH->GetParam(3, szOwnBone)
+		&& pH->GetParam(4, ox) && pH->GetParam(5, oy) && pH->GetParam(6, oz)
+		&& pH->GetParam(7, fYaw) && pH->GetParam(8, fBlend)))
+		return pH->EndFunctionNull();
+	pH->GetParam(9, nHolster);
+	if (!NGP_HoldStart(m_pPlayer->GetGame(), m_pPlayer, nHolder, szHolderBone, szOwnBone, Vec3(ox, oy, oz), fYaw, fBlend, nHolster != 0))
+		return pH->EndFunctionNull();
+	return pH->EndFunction(1);
+}
+
+// [NGP] The held player's locked view (NGPHold.h): cnt:NGPHoldView(look_bone, cx, cy,
+// cz, lx, ly, lz, blend): his camera at the holder's hold bone plus (cx, cy, cz) m,
+// looking at the holder's look_bone plus (lx, ly, lz) m (the holder's entity frame),
+// reached over blend s the first time; his angles and shots follow it. Call it with
+// every cnt:NGPHold; it ends with the hold. 1, or nil when he is not held, for an
+// unknown bone and a bad value.
+int CScriptObjectPlayer::NGPHoldView(IFunctionHandler *pH)
+{
+	if (pH->GetParamCount() < 8)
+		return pH->EndFunctionNull();
+	const char *szLookBone = NULL;
+	float cx = 0, cy = 0, cz = 0, lx = 0, ly = 0, lz = 0, fBlend = 0;
+	if (!(pH->GetParam(1, szLookBone) && pH->GetParam(2, cx) && pH->GetParam(3, cy) && pH->GetParam(4, cz)
+		&& pH->GetParam(5, lx) && pH->GetParam(6, ly) && pH->GetParam(7, lz) && pH->GetParam(8, fBlend)))
+		return pH->EndFunctionNull();
+	if (!NGP_HoldView(m_pPlayer->GetGame(), m_pPlayer, szLookBone, Vec3(cx, cy, cz), Vec3(lx, ly, lz), fBlend))
+		return pH->EndFunctionNull();
+	return pH->EndFunction(1);
+}
+
+// [NGP] Held AI: let go; ([select_weapon]) 1 gives back the weapon NGPHold put away.
+int CScriptObjectPlayer::NGPHoldRelease(IFunctionHandler *pH)
+{
+	int nSelect = 0;
+	if (pH->GetParamCount() > 0)
+		pH->GetParam(1, nSelect);
+	m_pPlayer->NGPReleaseHold(nSelect != 0);
+	return pH->EndFunction(1);
+}
+
+// [NGP] Held AI: { on = 1 / nil, holder = id, blended = 1 once at the bone, weapon =
+// the weapon put away (-1 none) } (BigGrab.lua, tests).
+int CScriptObjectPlayer::NGPHoldInfo(IFunctionHandler *pH)
+{
+	_SmartScriptObject pObj(m_pScriptSystem);
+	pObj->BeginSetGetChain();
+	if (m_pPlayer->m_bNGPHeld)
+	{
+		pObj->SetValueChain("on", 1);
+		pObj->SetValueChain("holder", (int)m_pPlayer->m_nNGPHolder);
+		if (m_pPlayer->GetCurrTime() - m_pPlayer->m_fNGPHeldT0 >= m_pPlayer->m_fNGPHeldBlend)
+			pObj->SetValueChain("blended", 1);
+	}
+	pObj->SetValueChain("weapon", m_pPlayer->m_nNGPHeldWeapon);
 	pObj->EndSetGetChain();
 	return pH->EndFunction(*pObj);
 }

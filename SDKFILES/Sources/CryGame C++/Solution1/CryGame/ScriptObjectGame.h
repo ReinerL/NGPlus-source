@@ -106,6 +106,17 @@ public:
 	int NGPGetEffectParams(IFunctionHandler *pH); // [NGP] autotest: live process-0 params of a particle effect
 	int NGPSetupHeatHaze(IFunctionHandler *pH); // [NGP] fire heat haze: model + numbers of the haze slots, the shader's Public values (HEAT_HAZE_SPEC)
 	int NGPCompareShots(IFunctionHandler *pH); // [NGP] autotest: difference of two screenshots inside a rectangle (NGPHeatHaze.cpp)
+	int NGPFpBody(IFunctionHandler *pH);       // [NGP] first-person body: (on, shadow, shear, crouch_shear, ladder_shear, pitch_start, pitch_full, shear_rate) -> 1 (NGPFpBody.cpp)
+	int NGPFpBodyPart(IFunctionHandler *pH);   // [NGP] first-person body: (model, part file) -> 1 / nil
+	int NGPFpBodyInfo(IFunctionHandler *pH);   // [NGP] first-person body: () -> { on, shadow, slot, draws, shear, model, part, why }
+	int NGPSetCharViewDist(IFunctionHandler *pH);  // [NGP] character view distance: (metres) -> 1; 0 level default, > 0 metres, < 0 unlimited (NGPCharViewDist.cpp)
+	int NGPCharViewDistInfo(IFunctionHandler *pH); // [NGP] character view distance: ([entityId]) -> { metres, k, tracked, forced, sweeps [, ratio, orig, radius, maxdist, enginemax, drawage, held] }
+	int NGPSetObjViewDist(IFunctionHandler *pH);   // [NGP] object draw distance: (scale) -> 1; a multiple 1..4 of the retail e_obj_view_dist_ratio (NGPObjViewDist.cpp, section 120)
+	int NGPSetCharLod(IFunctionHandler *pH);       // [NGP] character detail: (level) -> 1; 0 the retail ca_LodBias, 1 the full model to 16 m (NGPObjViewDist.cpp, section 120)
+	int NGPObjViewDistInfo(IFunctionHandler *pH);  // [NGP] object draw distance and character detail: () -> { scale, base, k, set, writes, mp, lod, lodbase, lodbias, lodset, fov }
+	int NGPTreeBudget(IFunctionHandler *pH);       // [NGP] tree budget: (on, high, low) -> 1; the render object marks (NGPTreeBudget.cpp, section 130)
+	int NGPVegetSpriteBase(IFunctionHandler *pH);  // [NGP] tree budget: () -> the player's e_vegetation_sprites_distance_ratio, unscaled (section 130)
+	int NGPTreeBudgetInfo(IFunctionHandler *pH);   // [NGP] tree budget: ([reset]) -> { on, armed, factor, minfactor, base, cvar, objects, maxobjects, frames, overhigh, full, high, low }
 	int GetTerrainSize(IFunctionHandler *pH); // [NGP] returns terrain edge size in world units (square terrain, origin (0,0))
 	int NGPMakeDir(IFunctionHandler *pH); // [NGP] create directory (recursive) via ICryPak::MakeDir; returns 1 on success
 	int NGPReadTextFile(IFunctionHandler *pH); // [NGP] whole text of a real file under the game root (autotests); nil if missing
@@ -117,6 +128,8 @@ public:
 	int NGPIconStudioDraw(IFunctionHandler *pH); // [NGP] icon studio: (model, x, y, w, h, bg, yaw, elev, zoom) -> 1 / nil
 	int NGPIconStudioRelease(IFunctionHandler *pH); // [NGP] icon studio: release cached models
 	int NGPSaveThumbnail(IFunctionHandler *pH); // [NGP] load menu: texture of a save's thumbnail (or nil)
+	int NGPProfileThumbnail(IFunctionHandler *pH); // [NGP] Profiles screen: the same for a save of any profile
+	int NGPLoadThumbnail(IFunctionHandler *pH, bool bProfileArg); // [NGP] shared body of the two
 	int NGPSaveThumbnailPending(IFunctionHandler *pH); // [NGP] 1 while a save's thumbnail is not taken yet
 	int NGPDrawSaveThumbnail(IFunctionHandler *pH); // [NGP] load menu: draws a thumbnail slot in 800x600 space
 	int NGPUIClick(IFunctionHandler *pH); // [NGP] autotest: queue one UI left click at the current UI cursor (UI:SetMouseXY first)
@@ -132,6 +145,16 @@ public:
 	int NGPGetParticleHitPart(IFunctionHandler *pH);     // [NGP] returns partid[1] from last particle collision (vanilla GetParticleCollisionStatus omits this field)
 	int NGPGetBoneTransform(IFunctionHandler *pH);       // [NGP] returns world pos+quat of a target's bone for manual attachment tracking
 	int NGPPreloadCharModel(IFunctionHandler *pH);      // [NGP] dismemberment: (file) -> 1 when loaded into the body cache, or nil
+	int NGPCharDecal(IFunctionHandler *pH);             // [NGP] section 100: (entId, pos, dir, size, texture) -> 1 laid / 0 refused / nil no character
+	int NGPCharDecalReplay(IFunctionHandler *pH);       // [NGP] section 100: (entId) -> records laid again on the visible submeshes past slot 0
+	int NGPCharDecalCopy(IFunctionHandler *pH);         // [NGP] section 100: (fromId, toId, "bone;bone") -> records laid on toId
+	int NGPCharDecalForget(IFunctionHandler *pH);       // [NGP] section 100: (entId [, clear])
+	int NGPIsEditor(IFunctionHandler *pH);              // [NGP] section 101: () -> 1 in the Sandbox editor, else nil
+	int NGPCharDecalCount(IFunctionHandler *pH);        // [NGP] section 100: (entId) -> records or nil
+	int NGPCharDecalBurst(IFunctionHandler *pH);        // [NGP] section 113: (seconds, speed) -> 1 the decals built meanwhile grow at speed m/s on the facing side only / 0 the growth code not found
+	int NGPCharDecalLimit(IFunctionHandler *pH);        // [NGP] section 113: (vertices) -> the decal vertices a character keeps, or nil (the code not found)
+	int NGPCharBoneFrame(IFunctionHandler *pH);         // [NGP] section 100: (entId, bone) -> { x, y, z, qx, qy, qz, qw } model space, or nil
+	int NGPCharPlaceByBone(IFunctionHandler *pH);       // [NGP] section 100: (entId, bone, slot, x, y, z, qx, qy, qz, qw) -> 1 / nil
 	int NGPCharSubmesh(IFunctionHandler *pH);           // [NGP] dismemberment: (entId, file [, visible]) -> the slot the submesh took, or nil
 	int NGPCharSubmeshRemove(IFunctionHandler *pH);     // [NGP] dismemberment: (entId, slot) -> 1 / nil
 	int NGPCharSubmeshShow(IFunctionHandler *pH);       // [NGP] dismemberment: (entId, slot, visible) -> 1 / nil
@@ -150,7 +173,10 @@ public:
 	int NGPScorchBurn(IFunctionHandler *pH);            // [NGP] burnt ground: (id, { core, remove_h }, on) -> { points, removed } or nil
 	int NGPScorchInfo(IFunctionHandler *pH);            // [NGP] burnt ground: (id) -> { alpha, verts, tris, submitted } or nil; () -> { marks, callbacks, submitted }
 	int NGPBloodPoolCreate(IFunctionHandler *pH);      // [NGP] blood pools and splats: (entId, desc) -> { verts, tris, x, y, z, nx, ny, nz, sun, indoor } or { error }, with where the mesh came from
+	int NGPBloodRibbonCreate(IFunctionHandler *pH);    // [NGP] a section of a dragged body's ribbon trail: (entId, desc with strip, v0, dv) -> as NGPBloodPoolCreate
+	int NGPBloodPoolCreateWith(IFunctionHandler *pH, bool bRibbon);  // [NGP] both: the desc read, the mesh laid
 	int NGPBloodPoolAlpha(IFunctionHandler *pH);       // [NGP] blood pools: (entId, alpha) -> 1 / nil
+	int NGPBloodRibbonFade(IFunctionHandler *pH);      // [NGP] a piece smear's ends: (entId, fade_in, fade_out) -> 1 / nil
 	int NGPBloodPoolInfo(IFunctionHandler *pH);        // [NGP] blood pools: (entId) -> { alpha, grow, verts, tris, submitted, sun, lamp, ambient } or nil; () -> { pools, submitted }
 	int NGPSetupBloodSpray(IFunctionHandler *pH);      // [NGP] the blood a hit throws: ({ shader, texture, effects }) -> { set, ready, missing } or { error }
 	int NGPVehicleBloodRay(IFunctionHandler *pH);      // [NGP] vehicle blood: (x, y, z, dx, dy, dz) -> { entity, part, x, y, z, nx, ny, nz } or nil
@@ -159,6 +185,9 @@ public:
 	int NGPVehicleBloodRemove(IFunctionHandler *pH);   // [NGP] vehicle blood: (id) -> 1 / nil
 	int NGPVehicleBloodInfo(IFunctionHandler *pH);     // [NGP] vehicle blood: (id) -> { alpha, vehicle, on, slot, verts, tris, submitted } or nil; () -> { splats, submitted }
 	int NGPVehicleBloodClear(IFunctionHandler *pH);    // [NGP] vehicle blood: () -> 1, every splat removed
+	int NGPFlatTyre(IFunctionHandler *pH);             // [NGP] flat tyres: (vehicleId, wheelSlot, slot, share, tread_min, rim_rubber, top_collapse, spread, bulge) -> 1 or an error string
+	int NGPFlatTyreInfo(IFunctionHandler *pH);         // [NGP] flat tyres: (vehicleId, wheelSlot) -> { share, slot, verts, ... state } or nil; () -> { tyres, updates }
+	int NGPFlatTyreClear(IFunctionHandler *pH);        // [NGP] flat tyres: () -> 1, every flat tyre forgotten
 	int NGPRagdollTone(IFunctionHandler *pH);           // [NGP] death animations: (entId, ks, kd) -> joints set on a corpse's ragdoll, or nil
 	int NGPRagdollPush(IFunctionHandler *pH);           // [NGP] death animations: (entId, bone, x, y, z) -> 1 / 0 (no part) / nil (no ragdoll)
 	int NGPCharDecalLod(IFunctionHandler *pH);          // [NGP] character decals: (entId, scale) -> the LOD distance scale kept on a player / AI, or nil
@@ -169,29 +198,43 @@ public:
 	int NGPCacheBulletSnapshot(IFunctionHandler *pH);    // (bulletId, shooterId) -> snap shooter's current weapon firemode params
 	int NGPReleaseBulletSnapshot(IFunctionHandler *pH);  // (bulletId) -> drop snapshot, called from Bullet entity OnRemove
 	int NGPClearBulletSnapshots(IFunctionHandler *pH);   // () -> drop ALL snapshots, called from Lua at level transition
+	int NGPLoadingSave(IFunctionHandler *pH);	// [NGP] () -> 1 while a save loads (CXGame::IsLoadingLevelFromFile), nil otherwise
+	int NGPAISeesPoint(IFunctionHandler *pH);	// [NGP] (fx,fy,fz, tx,ty,tz, skipId, targetId) -> 1 / nil: the AI's sight ray (body discovery)
 	int NGPRayCast(IFunctionHandler *pH);                // (originVec, stepVec, skipEntId) -> Lua hit table (full ray_hit fields)
+	int NGPRayHeldWeapon(IFunctionHandler *pH);	// [NGP] section 116: (ox,oy,oz, sx,sy,sz, skipId [, pad, mesh]) -> the gun in a character's hands the segment meets, or nil
 	int NGPApplyBulletHit(IFunctionHandler *pH);         // (bulletId, hitTable) -> resolve snapshot, build SWeaponHit, call CWeaponClass::ProcessBulletHit
 	int NGPSetEntityRotFromDir(IFunctionHandler *pH);    // (entId, dx, dy, dz) -> orient entity so its local +Y axis points along (dx,dy,dz)
 	int NGPGetCameraForward(IFunctionHandler *pH);       // (shooterId) -> {x,y,z} unit forward vector of the shooter's camera (matches vanilla Fire() dir math)
 	int NGPGetWeaponBaseParams(IFunctionHandler *pH);   // [NGP] weapon tiers: (class name, firemode 0-based) -> fire params table of the class (loads it if needed)
 	int NGPWorldToScreen(IFunctionHandler *pH);          // (wx, wy, wz) -> {x, y, on_screen} in HUD virtual 800x600 coords (uses IRenderer::ProjectToScreen)
 	int NGPGetPhysInfo(IFunctionHandler *pH);            // (entId) -> {mass, submerged, parts} of the body (pickup buoyancy tuning)
+	int NGPLivingInfo(IFunctionHandler *pH);             // [NGP] (entId) -> {flying, ground, gravity, swimming, ladder, mounted, vehicle, ...} of a living character, or nil
 	int NGPCrashTest(IFunctionHandler *pH);              // [NGP] -DEVMODE only: crashes on purpose (autotest "crashreport")
 	int NGPDeviceTest(IFunctionHandler *pH);             // [NGP] -DEVMODE only: ("stats") -> device watch counters, ("nested" / "double" / "double_next" / "reset" / "cancel") -> 1, a device scenario staged (autotest)
 	int NGPHoldFire(IFunctionHandler *pH);               // [NGP] -DEVMODE only: (seconds) -> 1, the fire key held that long (autotests); 0 releases
 	int NGPHoldAction(IFunctionHandler *pH);             // [NGP] -DEVMODE only: (name, seconds) -> 1, that action's key held that long of game time (autotests); 0 releases
 	int NGPTriggerFireMode(IFunctionHandler *pH);        // [NGP] -DEVMODE only: () -> 1, one press of the fire mode key (autotests)
 	int NGPEnginePatched(IFunctionHandler *pH);          // [NGP] () -> 1 when the Cry3DEngine IsBoxOccluded loop fix is in place (NGPEnginePatch.cpp)
+	int NGPAITargetGuard(IFunctionHandler *pH);          // [NGP] () -> { found, cleared } (NGPAITargetGuard.cpp)
+	int NGPAITargetGuardTest(IFunctionHandler *pH);      // [NGP] (id) -> 1: a stale AI target planted at the next frame (-DEVMODE)
+	int NGPPhysicsPatched(IFunctionHandler *pH);         // [NGP] () -> 1 when the CryPhysics GetUnprojectionCandidates fan bound is in place (NGPEnginePatch.cpp)
 	int NGPKeyboardLayout(IFunctionHandler *pH);         // [NGP] () -> { hkl, lang, changes, requests, keynames }: the keyboard layout (NGPKeyboardLayout.cpp)
 	int NGPWriteHudStringF(IFunctionHandler *pH);        // [NGP] WriteHudString with the position as floats (HUD sway: text glides with its panel)
 	int NGPHudStripDefaultKey(IFunctionHandler *pH);     // [NGP] (on) -> previous; HUD text without its "(Default G)" brackets (section 79)
 	int NGPRealTime(IFunctionHandler *pH);               // [NGP] () -> seconds since CryGame.dll load (performance counter); no level load resets it, unlike System:GetCurrAsyncTime
+	int NGPSaveHeaderStats(IFunctionHandler *pH);        // [NGP] () -> { prefix, whole, cached }: save headers read from a file's start, read whole, from the cache (section 115)
 	int NGPSetTimeScale(IFunctionHandler *pH);           // [NGP] (scale 0.05..1) -> previous scale: game clock speed (slow motion, Adrenaline perk); 1 = normal
 	int NGPSetViewCamera(IFunctionHandler *pH);          // [NGP] kill camera: (x, y, z, ax, ay, az, fov_mul, freeze) -> 1, 2 in a cutscene: the view camera for the next client updates (NGPKillCam.cpp)
 	int NGPClearViewCamera(IFunctionHandler *pH);        // [NGP] kill camera: () the player's own view and input again
 	int NGPViewCamera(IFunctionHandler *pH);             // [NGP] kill camera: () -> { pos, angles, fov_mul, freeze } or nil (autotest)
 	int NGPSetPlayerThirdPerson(IFunctionHandler *pH);   // [NGP] kill camera: (on) -> 1: the local player's body in third / first person; nil without a player
 	int NGPGetPlayerEye(IFunctionHandler *pH);           // [NGP] kill camera: () -> { pos, angles } of the local player's eye (a dead one's head), nil without a player
+	int NGPThirdPerson(IFunctionHandler *pH);            // [NGP] third person: (on, side, up, back, margin, ease, probe, aim_range, close_in, close_out, side_ease) -> 1
+	int NGPThirdPersonView(IFunctionHandler *pH);        // [NGP] third person: (third) -> 1, 0 in a vehicle or dead, nil without a player
+	int NGPCover(IFunctionHandler *pH);                  // [NGP] cover: (on, range, dist, approach, probe_low, probe_high, edge, speed, speed_low, anim_speed, anim_speed_low, give_up) -> 1
+	int NGPCoverToggle(IFunctionHandler *pH);            // [NGP] cover: the key's toggle (autotests) -> 1, nil without a player
+	int NGPCoverInfo(IFunctionHandler *pH);              // [NGP] cover: () -> { on, active, low, reached, edge, facing, normal, wall_dist, clip, last_out }
+	int NGPThirdPersonInfo(IFunctionHandler *pH);        // [NGP] third person: () -> { on, active, back, want_back, side, cam, frames, close }
 	int NGPPhotoMode(IFunctionHandler *pH);              // [NGP] photo mode: (on) -> 1, or why not (a string) (NGPPhotoMode.cpp, section 83)
 	int NGPPhotoState(IFunctionHandler *pH);             // [NGP] photo mode: () -> { phase, run, first, console, pos, angles, fov }
 	int NGPPhotoPhase(IFunctionHandler *pH);             // [NGP] photo mode: () -> the phase 0..3 (no table: called every HUD frame)
@@ -201,18 +244,29 @@ public:
 	int NGPPhotoBody(IFunctionHandler *pH);              // [NGP] photo mode: (show) -> 1: the body in third person shown or hidden
 	int NGPMouseDelta(IFunctionHandler *pH);             // [NGP] () -> { x, y, z }: this frame's mouse deltas (sensitivity in x, y; the wheel in z)
 	int NGPSetEnemyBullets(IFunctionHandler *pH);        // [NGP] (on 1/0) -> previous: AI firearm shots fly as bullets (Adrenaline perk)
+	int NGPSetAIAim(IFunctionHandler *pH);               // [NGP] (table) -> 1: the AI aim model's numbers, each key given replaces one (NGPAIAim.h, section 104)
 	int NGPSetSoundSpeed(IFunctionHandler *pH);          // [NGP] (share 0.05..1) -> previous: every sound but the music and kept ones plays at that share of its frequency while slow motion runs (NGPSoundSpeed.cpp)
 	int NGPSetPlayerSpeed(IFunctionHandler *pH);         // [NGP] (share 0..1) -> previous: the local player moves at that share of real speed while slow motion runs (0 = with the world)
 	int NGPPlayerSpeedMul(IFunctionHandler *pH);         // [NGP] () -> the multiplier the player's movement gets this frame (autotests)
 	int NGPSetPlayerAim(IFunctionHandler *pH);           // [NGP] (spread 0.01..1, settle 0 off or 1..100) -> previous spread: the local player's spread share and on-screen aim settle multiplier (Adrenaline)
 	int NGPPlayerAim(IFunctionHandler *pH);              // [NGP] () -> { spread, settle (this frame), inaccuracy } (autotests)
 	int NGPSetPlayerInaccuracy(IFunctionHandler *pH);    // [NGP] -DEVMODE only: (x 0.1..1) -> 1, the local player's vanilla accuracy accumulator (autotests)
+	int NGPPlaySoundFrom(IFunctionHandler *pH);          // [NGP] (sound, ms) -> 1 / nil: Sound:PlaySound from ms into it; nil when it does not play (out of hearing)
 	int NGPPlaySoundKept(IFunctionHandler *pH);          // [NGP] (sound) -> channel handle or nil: Sound:PlaySound, the channel kept at its own frequency in slow motion (the Adrenaline heartbeat)
 	int NGPSoundInfo(IFunctionHandler *pH);              // [NGP] () -> { on, factor, last, kept, music }: the sound speed hooks and the last channels started (autotests)
 	int NGPSoundChannel(IFunctionHandler *pH);           // [NGP] (handle) -> { own, now, kind } or nil: a tracked channel's own frequency, FMOD's now (autotests)
+	int NGPSetSoundOcclusion(IFunctionHandler *pH);      // [NGP] section 123: (cfg) the muffled sound's settings
+	int NGPSoundOcclusionInfo(IFunctionHandler *pH);     // [NGP] section 123: () -> state (autotests)
+	int NGPSoundOcclusionQuery(IFunctionHandler *pH);    // [NGP] section 123: (x, y, z) -> { level, cost, listener, source }
+	int NGPSoundOcclusionChannel(IFunctionHandler *pH);  // [NGP] section 123: (handle) -> level or nil
+	int NGPSetRoomReverb(IFunctionHandler *pH);          // [NGP] section 126: t -> the room reverb's settings
+	int NGPRoomReverbInfo(IFunctionHandler *pH);         // [NGP] section 126: () -> the room reverb's state (autotests)
 	int NGPLoadMusic(IFunctionHandler *pH);              // [NGP] -DEVMODE only: (xml path) -> 1, the music system's data replaced by that library; () unloads it (autotests)
 	int NGPTriggerAction(IFunctionHandler *pH);          // [NGP] -DEVMODE only: (action name) -> 1, one press of that action's key through the client's handler (autotests)
 	int NGPWeaponMaterialSlots(IFunctionHandler *pH);    // [NGP] () -> weapon material slots that carry a preset now (NGPWeaponMaterials.cpp)
+	int NGPWeaponModelPath(IFunctionHandler *pH);        // [NGP] section 96 (model path) -> the path to load: its HD copy when ngp_wmodel_hd is on and it exists
+	int NGPWeaponModelHD(IFunctionHandler *pH);          // [NGP] section 96 (weapon class) -> 1 when the loaded class's first-person model is an HD model, else nil
+	int NGPWeaponModelSet(IFunctionHandler *pH);         // [NGP] section 96 (weapon class) -> "hd" / "ngphd" for the set its first-person model is from, else nil
 	int NGPWeaponMaterialProbe(IFunctionHandler *pH);    // [NGP] -DEVMODE only: (class name | world model file [, template]) -> { slots, ours, cgf, templ, shader } of that weapon model (autotests)
 	int NGPResetSurfaces(IFunctionHandler *pH);          // [NGP] -DEVMODE only: () -> material scripts; the surface manager reset as a level load does (autotests)
 	int NGPHeapCheck(IFunctionHandler *pH);              // [NGP] () -> 1 sound / 0 broken / nil off: CrySystem free-list watchdog (NGPHeapCheck.cpp); (1) -> self-test on synthetic lists; (2) -> full walk
@@ -299,6 +353,12 @@ public:
 	int GetCameraFov(IFunctionHandler *pH);
 	int NGPHorPlusFov(IFunctionHandler *pH);             // [NGP] (fov4x3) -> the camera FOV that keeps it on this screen (Hor+)
 	int NGPFindModule(IFunctionHandler *pH);             // [NGP] (part) -> a loaded module whose name has it, or nil (install guard)
+	int NGPEntityShadowMaps(IFunctionHandler *pH);       // [NGP] (entId, on) -> 1: ERF_CASTSHADOWMAPS of the entity set / cleared, no other flag; nil without an entity (pickup shadow)
+	// [NGP] body shadows (NGPBodyShadows.cpp, CRYGAME_DLL_SPEC section 122)
+	int NGPShadowBodiesNear(IFunctionHandler *pH);       // (x, y, z, r, max) -> { { id, class, x, y, z, indoor, hidden, size, flag, ours }, ... } nearest first
+	int NGPShadowVolume(IFunctionHandler *pH);           // (entId, on) -> 1 / nil: ERF_CASTSHADOWVOLUME set where the level set none / taken back where NGPlus set it
+	int NGPShadowVolumeForget(IFunctionHandler *pH);     // () -> 1: the record of NGPlus's flags dropped (a load, a level)
+	int NGPFlashlightShadow(IFunctionHandler *pH);       // (on) -> 1: the local player's flashlight casts stencil shadows or not
 	int ApplyStormToEnvironment(IFunctionHandler * pH);
 	int CreateExplosion(IFunctionHandler *pH);
 	int DrawLabel(IFunctionHandler *pH);

@@ -312,14 +312,10 @@ int CUICheckBox::GetText(IFunctionHandler *pH)
 
 	char szString[1024] = {0,0};
 
-	size_t iSize = min(m_szText.size(), sizeof(szString)-1);
-	
-	size_t i = 0;
-	for (; i < iSize; i++)
-	{
-		szString[i] = (char)m_szText[i];
-	}
-	szString[i] = 0;
+	// [NGP] the ANSI code page's bytes of the wide text, like every getter that gives text back to Lua
+	// (CUISystem::ConvertToString, NGPAnsiText.h): SetText widens a Lua string with the code page, so
+	// the low byte of each character no longer gives it back.
+	m_pUISystem->ConvertToString(szString, m_szText, (int)sizeof(szString) - 1);
 
 	return pH->EndFunction(szString);
 }

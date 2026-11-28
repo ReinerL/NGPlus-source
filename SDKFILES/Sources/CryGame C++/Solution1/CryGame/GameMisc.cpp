@@ -28,6 +28,7 @@
 #include "ScriptObjectInput.h"
 #include <IEntitySystem.h>
 #include "UISystem.h"
+#include "NGPThirdPerson.h"	// [NGP] third person: the on-foot gate lifted while the mode is on
 #include "ScriptObjectUI.h"
 #include "ScriptObjectBoids.h"
 #include "Flock.h" 
@@ -145,7 +146,8 @@ void CXGame::SetViewMode(bool bThirdPerson)
 				return;
 			
 			// disable third person view when not in vehicle AND not in devmode
-			if(!IsDevModeEnable() && bThirdPerson && !pPlayer->GetVehicle())
+			// [NGP] ...or while the third-person mode is on (section 124)
+			if(!IsDevModeEnable() && !NGP_ThirdPersonOn() && bThirdPerson && !pPlayer->GetVehicle())
 				return;
 
 			pPlayer->m_bFirstPerson = !bThirdPerson;

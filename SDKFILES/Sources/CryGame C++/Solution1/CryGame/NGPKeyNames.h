@@ -15,8 +15,9 @@
 // character its own code page lacks, is named by the key's US name instead.
 //
 // The names are wide strings drawn through the string table: a plain Lua
-// string reaches the font byte by byte (byte N as U+00N), so a layout's
-// letter outside Latin-1 could never show that way, in any language.
+// string is a byte string of the system's ANSI code page (NGPAnsiText.h;
+// byte N as U+00N before 2026-11-20), so a layout's letter that the ANSI
+// code page lacks could never show that way, in any language.
 //
 // No engine calls: the choice (NGP_ChooseKeyName) is checked on the desktop
 // by tools/key_names_check.py.

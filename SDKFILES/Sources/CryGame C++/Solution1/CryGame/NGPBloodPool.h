@@ -41,6 +41,8 @@
 #ifndef NGP_BLOOD_POOL_H
 #define NGP_BLOOD_POOL_H
 
+#include "NGPBloodRibbonMath.h"
+
 struct ISystem;
 struct IScriptSystem;
 struct IEntity;
@@ -61,6 +63,7 @@ struct SNGPBloodPoolDesc
 	float fMinFace;		// a surface triangle facing the plane's normal less than this is left out
 	float fLift;		// m: vertices over the surface along their normal
 	float fGrowTime;	// s: the pool's growth (0: full size at once)
+	float fAge;			// s: a pool laid again from a save: its clock (growth, stream, drips) started this long ago
 	float fSunProbe;	// m: the ray towards the sun (0: no sun)
 	int nDraw;			// 1: drawn from the entity's OnDraw, 2: from the 3D engine's render callback, 3: both
 	int nTexture;		// the texture id the shader's $FromRE layers read (0: none)
@@ -92,6 +95,28 @@ struct SNGPBloodPoolDesc
 	int nStreamVariants;
 	float fStreamPick;
 	float fDripDepth, fDripWallFace, fDripSpeed, fDripDelay;
+	// [NGP] a section of a dragged body's ribbon trail (Game:NGPBloodRibbonCreate,
+	// BODY_BLOOD_SPEC.md "The ribbon"; nStrip 0: a pool or splat's square):
+	// nStrip cross-sections (5 floats each: left x, y, right x, y in the world,
+	// the share of the way along, 0 .. 1); the surfaces under it are cut to
+	// each quad's column, lifted straight up by fLift, and each vertex's place
+	// goes into its colour (green along, red and blue across); the section's
+	// start on the texture fStripV0 and its length on it fStripDV (the shader's
+	// FromRE[28], [29])
+	int nStrip;
+	float afStrip[NGP_RIBBON_MAX_CROSS * 5];
+	float fStripV0, fStripDV;
+	// [NGP] a severed piece's smear (BODY_BLOOD_SPEC.md "Piece smears"; nFrame
+	// 0: the strip is in the world's x, y): the strip's x, y in the frame of
+	// afFrame (origin, u, v: 9 floats; NGPBloodRibbonMath.h SNGPRibbonFrame),
+	// the columns and the lift along u x v
+	int nFrame;
+	float afFrame[9];
+	// [NGP] the ends of a severed piece's smear run fade (the user's pick C of
+	// 2026-11-25): the share of the section at its start (fFadeIn) and its end
+	// (fFadeOut) over which the blood fades in / out, 0 .. 1 (0: none); the
+	// shader's FromRE[32], [33]
+	float fFadeIn, fFadeOut;
 };
 
 // What NGP_BloodPoolCreate made, or why not.
@@ -136,6 +161,12 @@ void NGP_BloodPoolCreate(ISystem *pSystem, int nEntityId, const SNGPBloodPoolDes
 // Sets the opacity of entity nEntityId's pool (clamped to 0..1). False when
 // it has none.
 bool NGP_BloodPoolAlpha(ISystem *pSystem, int nEntityId, float fAlpha);
+
+// [NGP] Sets the fade of the ends of entity nEntityId's ribbon section (the
+// shares as SNGPBloodPoolDesc::fFadeIn / fFadeOut, clamped to 0..1): a
+// severed piece's smear run ended after the section was laid. False when it
+// has no pool.
+bool NGP_BloodRibbonFade(ISystem *pSystem, int nEntityId, float fFadeIn, float fFadeOut);
 
 // The state of entity nEntityId's pool for the tests; false when it has none.
 // nSubmitted counts the frames it was added to the scene; fLamp the

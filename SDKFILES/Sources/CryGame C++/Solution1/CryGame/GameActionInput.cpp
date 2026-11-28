@@ -127,10 +127,14 @@ void CXGame::SetCommonKeyBindings(IActionMap *pMap)
 
 	//reload 
 	pMap->BindAction(ACTION_RELOAD,XKEY_R);
+	// [NGP] the pickup keys share Reload's key (section 133)
+	pMap->BindAction(ACTION_TAKE,XKEY_R);
+	pMap->BindAction(ACTION_STASH,XKEY_R);
 
 	//change firemode
 	//pMap->BindAction(ACTION_FIREMODE,XKEY_F); 
-	pMap->BindAction(ACTION_FIREMODE,XKEY_X); 
+	// [NGP] The middle mouse button (X is the heal key now; the strike left the middle button for V)
+	pMap->BindAction(ACTION_FIREMODE,XKEY_MOUSE3); 
 	pMap->BindAction(ACTION_FIREMODE,XKEY_NUMLOCK); 
 
 	//throw grenade
@@ -140,18 +144,24 @@ void CXGame::SetCommonKeyBindings(IActionMap *pMap)
 
 	//use
 	//pMap->BindAction(ACTION_USE,XKEY_RETURN); 	
-	pMap->BindAction(ACTION_USE,XKEY_F); 
-	//pMap->BindAction(ACTION_USE,XKEY_NUMPADENTER); 
+	pMap->BindAction(ACTION_USE,XKEY_F);
+	//pMap->BindAction(ACTION_USE,XKEY_NUMPADENTER);
+	// [NGP] the pickup keys share Use's key (section 133)
+	pMap->BindAction(ACTION_USE_ITEM,XKEY_F);
+	pMap->BindAction(ACTION_DRAG,XKEY_F);
 
 	//cycle grenade
-	pMap->BindAction(ACTION_CYCLE_GRENADE,XKEY_H); 
+	// [NGP] X, the user's own key (2026-11-26; X was the fire mode, then Heal)
+	pMap->BindAction(ACTION_CYCLE_GRENADE,XKEY_X); 
 
 	//flashlight
 	pMap->BindAction(ACTION_FLASHLIGHT,XKEY_L);
 	pMap->BindAction(ACTION_FLASHLIGHT, XKEY_DIVIDE);
 
 	////run
-	pMap->BindAction(ACTION_WALK,XKEY_Z);
+	// [NGP] Walk on Caps Lock, the user's own key (2026-11-26; Z is prone since 2026-11-14)
+	pMap->BindAction(ACTION_WALK,XKEY_CAPSLOCK);
+	//pMap->BindAction(ACTION_WALK,XKEY_Z);
 	//pMap->BindAction(ACTION_WALK,XKEY_LEFT);
 
 	//run sprint
@@ -162,9 +172,12 @@ void CXGame::SetCommonKeyBindings(IActionMap *pMap)
 	//pMap->BindAction(ACTION_MOVEMODE,XKEY_RIGHT);
 	//pMap->BindAction(ACTION_MOVEMODE,XKEY_C);	
 	pMap->BindAction(ACTION_MOVEMODE,XKEY_NUMPAD0);
+	// [NGP] crouch toggle on C, the user's own key (2026-11-26)
+	pMap->BindAction(ACTION_MOVEMODE_TOGGLE,XKEY_C);
 
 	//prone
-	pMap->BindAction(ACTION_MOVEMODE2,XKEY_V);
+	// [NGP] Z (the key Walk had): V is the rifle-butt strike now
+	pMap->BindAction(ACTION_MOVEMODE2,XKEY_Z);
 	//pMap->BindAction(ACTION_MOVEMODE2,XKEY_NUMPAD1);
 	//pMap->BindAction(ACTION_MOVEMODE2,XKEY_PAGE_DOWN);
 
@@ -183,7 +196,11 @@ void CXGame::SetCommonKeyBindings(IActionMap *pMap)
 	pMap->BindAction(ACTION_QUICKSAVE,XKEY_F5);
 	pMap->BindAction(ACTION_QUICKLOAD,XKEY_F9);
 	pMap->BindAction(ACTION_INVENTORY,XKEY_I);	// [NGP] inventory
-	pMap->BindAction(ACTION_ADRENALINE,XKEY_N);	// [NGP] Adrenaline perk (N is free in every language's defaults; C is often a player's crouch)
+	// [NGP] Adrenaline, heal and vest repair keys: the user's own (2026-11-26)
+	pMap->BindAction(ACTION_ADRENALINE,XKEY_LALT);	// [NGP] Adrenaline perk
+	pMap->BindAction(ACTION_HEAL,XKEY_5);	// [NGP] heal key
+	pMap->BindAction(ACTION_VEST_REPAIR,XKEY_6);	// [NGP] vest repair key
+	pMap->BindAction(ACTION_MAP,XKEY_M);	// [NGP] map key (opens the PDA on the Mission tab; M was the heal key)
 	pMap->BindAction(ACTION_PHOTO_MODE,XKEY_F6);	// [NGP] photo mode (the user's pick of 2026-10-29)
 	pMap->BindAction(ACTION_TAKESCREENSHOT,XKEY_F12);
 
@@ -1162,6 +1179,26 @@ void CXGame::ResetInputMap()
 	ADD_ACTION(INVENTORY,aamOnPress,"@NGP_Inv_Key",ACTIONTYPE_GAME,true) SetConfigToActionMap("INVENTORY", ACTIONMAPS_NODEAD);
 	// [NGP] Adrenaline key: starts the perk's effect when it is charged (ADRENALINE_SPEC.md).
 	ADD_ACTION(ADRENALINE,aamOnPress,"@NGP_Adr_Key",ACTIONTYPE_GAME,true) SetConfigToActionMap("ADRENALINE", ACTIONMAPS_NODEAD);
+	// [NGP] Map key: opens the PDA on its Mission tab (PDA_SPEC.md section 7). In every
+	// map, a vehicle seat too: the PDA is view-only there, as the Inventory tab is.
+	ADD_ACTION(MAP,aamOnPress,"@NGP_Map_Key",ACTIONTYPE_GAME,true) SetConfigToActionMap("MAP", ACTIONMAPS_NODEAD);
+	// [NGP] Shoulder key: the third-person camera over the other shoulder
+	// (THIRD_PERSON_SPEC.md). On foot only: a zoom is the first-person view.
+	ADD_ACTION(SHOULDER,aamOnPress,"@NGP_Shoulder_Key",ACTIONTYPE_GAME,true) SetConfigToActionMap("SHOULDER", "default", "");
+	// [NGP] Cover key: in third person at the wall ahead and out (COVER_SPEC.md)
+	ADD_ACTION(COVER,aamOnPress,"@NGP_Cover_Key",ACTIONTYPE_GAME,true) SetConfigToActionMap("COVER", "default", "");
+	// [NGP] Heal key: bandages with a medkit of the backpack (HEAL_SPEC.md). On
+	// foot: a vehicle seat refuses the heal, the binoculars give way to it.
+	ADD_ACTION(HEAL,aamOnPress,"@NGP_Heal_Key",ACTIONTYPE_GAME,true) SetConfigToActionMap("HEAL", "default", "zoom", "binozoom", "");
+	// [NGP] Vest repair key: a repair kit onto the worn vest, timed (ARMOR_SPEC.md
+	// "The repair key"). On foot, as the heal key.
+	ADD_ACTION(VEST_REPAIR,aamOnPress,"@NGP_VestRepair_Key",ACTIONTYPE_GAME,true) SetConfigToActionMap("VEST_REPAIR", "default", "zoom", "binozoom", "");
+	// [NGP] The pickup keys (section 133): no handler, Lua polls their keys. On
+	// foot, as the heal key; each may share its key with any other action.
+	ADD_ACTION(TAKE,aamOnPress,"@NGP_Key_Take",ACTIONTYPE_GAME,true) SetConfigToActionMap("TAKE", "default", "zoom", "binozoom", "");
+	ADD_ACTION(STASH,aamOnPress,"@NGP_Key_Stash",ACTIONTYPE_GAME,true) SetConfigToActionMap("STASH", "default", "zoom", "binozoom", "");
+	ADD_ACTION(USE_ITEM,aamOnPress,"@NGP_Key_UseItem",ACTIONTYPE_GAME,true) SetConfigToActionMap("USE_ITEM", "default", "zoom", "binozoom", "");
+	ADD_ACTION(DRAG,aamOnPress,"@NGP_Key_Drag",ACTIONTYPE_GAME,true) SetConfigToActionMap("DRAG", "default", "zoom", "binozoom", "");
 	// [NGP] Melee key: a rifle-butt strike with the weapon in hand (MELEE_SPEC.md).
 	// On foot only: the strike leaves a weapon zoom first; binoculars and vehicles have no strike.
 	ADD_ACTION(MELEE,aamOnPress,"@NGP_Melee_Key",ACTIONTYPE_COMBAT,true) SetConfigToActionMap("MELEE", "default", "zoom", "");
@@ -1228,8 +1265,11 @@ void CXGame::ResetInputMap()
 
 	//aimed mode/scoped mode (use zoom)		
 	pMap->BindAction(ACTION_ZOOM_TOGGLE,XKEY_MOUSE2);
-	// [NGP] rifle-butt strike (MELEE_SPEC.md): the middle button is free in the default bindings
-	pMap->BindAction(ACTION_MELEE,XKEY_MOUSE3);
+	// [NGP] rifle-butt strike (MELEE_SPEC.md): V (prone moved to Z; the middle button is the fire mode)
+	pMap->BindAction(ACTION_MELEE,XKEY_V);
+	// [NGP] third-person shoulder (THIRD_PERSON_SPEC.md): the fifth mouse button, the user's own key (2026-11-26)
+	pMap->BindAction(ACTION_SHOULDER,XKEY_MOUSE5);
+	// [NGP] cover (COVER_SPEC.md): no default key (hidden in 0.8.0; Caps Lock is Walk's)
 
 	//drop weapon
 	pMap->BindAction(ACTION_DROPWEAPON,XKEY_J);
@@ -1281,8 +1321,8 @@ void CXGame::ResetInputMap()
 
 	//aimed mode/scoped mode (use zoom)		
 	pMap->BindAction(ACTION_ZOOM_TOGGLE,XKEY_MOUSE2);
-	// [NGP] rifle-butt strike (MELEE_SPEC.md): the middle button is free in the default bindings
-	pMap->BindAction(ACTION_MELEE,XKEY_MOUSE3);
+	// [NGP] rifle-butt strike (MELEE_SPEC.md): V (prone moved to Z; the middle button is the fire mode)
+	pMap->BindAction(ACTION_MELEE,XKEY_V);
 
 	// rmb is used for binocular, night vision & thermal vision 
 	pMap->BindAction(ACTION_ITEM_1,XKEY_T); //thermal vision	
@@ -1374,8 +1414,9 @@ void CXGame::ResetInputMap()
 
 	pMap->BindAction(ACTION_FIRE0, XKEY_MOUSE1);
 
-	pMap->BindAction(ACTION_MOVE_LEFT,XKEY_LEFT);
-	pMap->BindAction(ACTION_MOVE_RIGHT,XKEY_RIGHT);
+	// [NGP] the walking keys, the user's own (2026-11-26; vanilla: the arrows)
+	pMap->BindAction(ACTION_MOVE_LEFT,XKEY_A);
+	pMap->BindAction(ACTION_MOVE_RIGHT,XKEY_D);
 	pMap->BindAction(ACTION_TAKESCREENSHOT,XKEY_F12);
 	pMap->BindAction(ACTION_QUICKLOAD,XKEY_F9);		// [NGP]
 
@@ -1386,6 +1427,31 @@ void CXGame::ResetInputMap()
 }
 
 //////////////////////////////////////////////////////////////////////////
+// [NGP] The pickup keys (section 133, CRYGAME_DLL_SPEC.md): each shares its
+// key with any other action. An action with no key at all gets its partner's
+// first key in each of its maps (a player who moved Reload takes Take along),
+// else its own default key, whether or not another action holds it.
+struct NGPSharedKey { const char *pszAction; const char *pszPartner; int nKey; };
+static const NGPSharedKey g_aNGPSharedKeys[] =
+{
+	{ "TAKE", "RELOAD", XKEY_R },
+	{ "STASH", "RELOAD", XKEY_R },
+	{ "USE_ITEM", "USE", XKEY_F },
+	{ "DRAG", "USE", XKEY_F },
+};
+
+bool NGP_IsShareableAction(const char *pszAction)
+{
+	if (!pszAction)
+		return false;
+	for (int s = 0; s < sizeof(g_aNGPSharedKeys) / sizeof(g_aNGPSharedKeys[0]); s++)
+	{
+		if (strcmp(g_aNGPSharedKeys[s].pszAction, pszAction) == 0)
+			return true;
+	}
+	return false;
+}
+
 // [NGP] A game.cfg written before an action existed has no key for it, and
 // game.cfg starts with Input:ResetAllBindings, so the engine default is gone.
 // Give such an action its default key in each of its action maps where that
@@ -1417,8 +1483,17 @@ void CXGame::NGP_BindMissingDefaults()
 		{ "QUICKSAVE", XKEY_F5 },
 		{ "QUICKLOAD", XKEY_F9 },
 		{ "INVENTORY", XKEY_I },
-		{ "ADRENALINE", XKEY_N },
-		{ "MELEE", XKEY_MOUSE3 },
+		// [NGP] the user's own keys as the defaults (2026-11-26): Adrenaline on
+		// Left Alt, Heal 5, Vest repair 6, Shoulder on the fifth mouse button,
+		// crouch toggle on C. Cover has no default key (hidden in 0.8.0; Caps
+		// Lock is Walk's: the default cfg, KeyboardFix.vanilla_moves)
+		{ "ADRENALINE", XKEY_LALT },
+		{ "HEAL", XKEY_5 },
+		{ "VEST_REPAIR", XKEY_6 },
+		{ "MAP", XKEY_M },
+		{ "SHOULDER", XKEY_MOUSE5 },
+		{ "MOVEMODE_TOGGLE", XKEY_C },
+		{ "MELEE", XKEY_V },
 		{ "PHOTO_MODE", XKEY_F6 },
 	};
 	for (int d = 0; d < sizeof(aDefaults) / sizeof(aDefaults[0]); d++)
@@ -1453,6 +1528,42 @@ void CXGame::NGP_BindMissingDefaults()
 				continue;
 			pMap->BindAction(Info.nId, aDefaults[d].nKey);
 			m_pLog->Log("[NGP] %s: default key bound in action map %s (not in game.cfg)", aDefaults[d].pszAction, MapIt->c_str());
+		}
+	}
+	// [NGP] The pickup keys (section 133): the partner's first key in each map,
+	// else the action's own default, held by another action or not.
+	for (int s = 0; s < sizeof(g_aNGPSharedKeys) / sizeof(g_aNGPSharedKeys[0]); s++)
+	{
+		ActionsEnumMapItor It = m_mapActionsEnum.find(g_aNGPSharedKeys[s].pszAction);
+		if (It == m_mapActionsEnum.end())
+			continue;
+		const ActionInfo &Info = It->second;
+		if (NGP_ActionHasKey(m_pIActionMapManager, Info))
+			continue;
+		ActionsEnumMapItor PartnerIt = m_mapActionsEnum.find(g_aNGPSharedKeys[s].pszPartner);
+		for (Vec2Str::const_iterator MapIt = Info.vecSetToActionMap.begin(); MapIt != Info.vecSetToActionMap.end(); ++MapIt)
+		{
+			IActionMap *pMap = m_pIActionMapManager->GetActionMap(MapIt->c_str());
+			if (!pMap)
+				continue;
+			int nKey = g_aNGPSharedKeys[s].nKey, nMod = XKEY_NULL;
+			if (PartnerIt != m_mapActionsEnum.end())
+			{
+				for (int i = 0; i < MAX_BINDS_PER_ACTION; i++)
+				{
+					int nPartnerKey = 0, nPartnerMod = 0;
+					pMap->GetBinding(PartnerIt->second.nId, i, nPartnerKey, nPartnerMod);
+					if (nPartnerKey)
+					{
+						nKey = nPartnerKey;
+						nMod = nPartnerMod;
+						break;
+					}
+				}
+			}
+			pMap->BindAction(Info.nId, nKey, nMod);
+			m_pLog->Log("[NGP] %s: key %d bound in action map %s (not in game.cfg; %s's key or the default)",
+				g_aNGPSharedKeys[s].pszAction, nKey, MapIt->c_str(), g_aNGPSharedKeys[s].pszPartner);
 		}
 	}
 }
@@ -1508,11 +1619,14 @@ void CXGame::BindActionMultipleMaps(const char *sAction,const char *sKeys, int i
 	if (It!=m_mapActionsEnum.end())
 	{
 		ActionInfo &Info=It->second;
+		// [NGP] A pickup key (section 133) shares its key: binding one takes the
+		// key off no other action, and no binding takes the key off one.
+		bool bNGPShared=NGP_IsShareableAction(sAction);
 		for (Vec2StrIt Itor=Info.vecSetToActionMap.begin();Itor!=Info.vecSetToActionMap.end();++Itor)
 		{
-			for (ActionsEnumMapItor RemIt=m_mapActionsEnum.begin();RemIt!=m_mapActionsEnum.end();++RemIt)
+			for (ActionsEnumMapItor RemIt=m_mapActionsEnum.begin();!bNGPShared && RemIt!=m_mapActionsEnum.end();++RemIt)
 			{
-				if (RemIt->second.nId!=Info.nId)
+				if (RemIt->second.nId!=Info.nId && !NGP_IsShareableAction(RemIt->first.c_str()))
 				{
 					for (Vec2StrIt RemItor=RemIt->second.vecSetToActionMap.begin();RemItor!=RemIt->second.vecSetToActionMap.end();++RemItor)
 					{

@@ -60,4 +60,11 @@ void NGP_WindowModeShutdown();
 // be back (Game:NGPDeviceTest "stats" mode_waits).
 int NGP_WindowModeWaits();
 
+// Dead-taskbar bisect (CRYGAME_DLL_SPEC.md section 44): NGP_FOCUS_BISECT in
+// the environment names NGPlus focus handling to leave out -- 'm' the mouse
+// capture (section 44; the wheel guard stays), 'k' the keys let go and the
+// keyboard taken again (section 61), 'c' the cursor shown in the background
+// (section 35). True when part c is left out.
+bool NGP_FocusBisectOff(char c);
+
 #endif // NGP_WINDOW_MODE_H

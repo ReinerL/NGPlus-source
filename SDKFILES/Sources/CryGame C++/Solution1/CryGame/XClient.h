@@ -247,6 +247,11 @@ public:
 	void TriggerInventory(float fValue,XActivationEvent ae);	// [NGP] inventory key
 	void TriggerAdrenaline(float fValue,XActivationEvent ae);	// [NGP] Adrenaline key
 	void TriggerMelee(float fValue,XActivationEvent ae);	// [NGP] rifle-butt strike key
+	void TriggerHeal(float fValue,XActivationEvent ae);	// [NGP] heal key
+	void TriggerMap(float fValue,XActivationEvent ae);	// [NGP] map key
+	void TriggerShoulder(float fValue,XActivationEvent ae);	// [NGP] third-person shoulder key
+	void TriggerCover(float fValue,XActivationEvent ae);	// [NGP] cover key
+	void TriggerVestRepair(float fValue,XActivationEvent ae);	// [NGP] vest repair key
 	void NGPHoldFire(float fSeconds);	// [NGP] Game:NGPHoldFire (autotests): the fire key held for fSeconds
 	void NGPHoldAction(int nAction, float fSeconds);	// [NGP] Game:NGPHoldAction (autotests): an action's key held for fSeconds
 	void TriggerMessageMode(float fValue,XActivationEvent ae);
@@ -306,6 +311,11 @@ public:
 		REGISTER_INPUTACTIONMAP(ACTION_INVENTORY,TriggerInventory)	// [NGP]
 		REGISTER_INPUTACTIONMAP(ACTION_ADRENALINE,TriggerAdrenaline)	// [NGP]
 		REGISTER_INPUTACTIONMAP(ACTION_MELEE,TriggerMelee)	// [NGP]
+		REGISTER_INPUTACTIONMAP(ACTION_HEAL,TriggerHeal)	// [NGP]
+		REGISTER_INPUTACTIONMAP(ACTION_MAP,TriggerMap)	// [NGP]
+		REGISTER_INPUTACTIONMAP(ACTION_SHOULDER,TriggerShoulder)	// [NGP]
+		REGISTER_INPUTACTIONMAP(ACTION_COVER,TriggerCover)	// [NGP]
+		REGISTER_INPUTACTIONMAP(ACTION_VEST_REPAIR,TriggerVestRepair)	// [NGP]
 
 		REGISTER_INPUTACTIONMAP(ACTION_MESSAGEMODE, TriggerMessageMode)
 		REGISTER_INPUTACTIONMAP(ACTION_MESSAGEMODE2, TriggerMessageMode2)

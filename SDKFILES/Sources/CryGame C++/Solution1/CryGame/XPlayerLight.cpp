@@ -19,6 +19,7 @@
 #include <IAgent.h>
 #include "I3DEngine.h"
 #include <IAISystem.h>
+#include "NGPBodyShadows.h"	// [NGP] body shadows: the flashlight's stencil shadows (section 122)
 
 //////////////////////////////////////////////////////////////////////
 Vec3d	CPlayer::GetFLightPos( )
@@ -98,6 +99,28 @@ void	CPlayer::ProceedFLight( )
 	m_pDynLight->m_Color = CFColor(totalLightScale,totalLightScale,totalLightScale, 1.0f);
 	m_pDynLight->m_SpecColor = CFColor(totalLightScale,totalLightScale,totalLightScale);
 	m_pDynLight->m_Flags	 |= (DLF_LIGHTSOURCE | DLF_SPECULAR_ONLY_FOR_HIGHSPEC);
+
+	// [NGP] Body shadows (CRYGAME_DLL_SPEC section 122): while BodyShadows.lua
+	// asks (Shadow Quality High and Very High), the local player's flashlight
+	// shines from Jack's chest pocket, where the lore keeps it, and casts the
+	// engine's stencil shadows of every entity with ERF_CASTSHADOWVOLUME, as the
+	// lamps flagged to cast shadows do. The vanilla light sits 1 m behind the
+	// eye on the view's axis: a shadow from there falls straight behind what
+	// casts it and stays hidden. The flags, origin and cone are set anew above
+	// every frame, so all of it stops when Lua stops asking. The player's own
+	// body casts no shadow from it (CPlayer::OnDraw).
+	if (IsMyPlayer() && !m_pGame->IsMultiplayer())
+	{
+		Vec3d vNGPEye, vNGPAng, vNGPOrigin;
+		float fNGPAngle = 0;
+		GetFirePosAngles(vNGPEye, vNGPAng);
+		if (NGP_BodyShadowFlashlightPlace(vNGPEye, ConvertToRadAngles(vNGPAng), vNGPOrigin, fNGPAngle))
+		{
+			m_pDynLight->m_Origin = vNGPOrigin;
+			m_pDynLight->m_fLightFrustumAngle = fNGPAngle;
+			m_pDynLight->m_Flags |= DLF_CASTSHADOW_VOLUME;
+		}
+	}
 
 	m_pGame->GetSystem()->GetI3DEngine()->AddDynamicLightSource(*m_pDynLight, GetEntity());
 

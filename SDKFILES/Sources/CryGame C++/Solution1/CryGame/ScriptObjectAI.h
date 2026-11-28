@@ -80,6 +80,8 @@ public:
 	int GetPerception(IFunctionHandler * pH);
 	int GetNearbyThreats(IFunctionHandler * pH); // [NGP] returns positions of AI puppets with attention on player
 	int NGPGetAlertLevel(IFunctionHandler * pH); // [NGP] alert level 0..3 of one AI towards the player
+	int NGPGetObjectPos(IFunctionHandler * pH); // [NGP] (name, type) -> {x, y, z} of an AI object (an anchor), nil when none
+	int NGPGetTargetPos(IFunctionHandler * pH); // [NGP] §106 position and kind of an AI's attention target
 	int DrawImageRotated(IFunctionHandler * pH);  // [NGP] draw texture with rotation angle
 	int RegisterWithAI(IFunctionHandler * pH);
 	int AIBind(IFunctionHandler * pH);

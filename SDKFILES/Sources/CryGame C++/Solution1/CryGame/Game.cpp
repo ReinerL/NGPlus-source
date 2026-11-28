@@ -52,23 +52,39 @@
 #include "NGPHeapCheck.h"						// [NGP] CrySystem free-list watchdog
 #include "NGPEnginePatch.h"						// [NGP] runtime fixes of retail engine bugs
 #include "NGPDeviceWatch.h"						// [NGP] D3D9 device loss / Reset diagnostics
+#include "NGPSkyGuard.h"						// [NGP] the sky kept out of the renderer's object overflow
+#include "NGPTreeBudget.h"						// [NGP] far vegetation to sprites before the object pool fills (section 130)
+#include "NGPSkyProbe.h"						// [NGP] sky probe (NGP_SKY_PROBE=1 only)
 #include "NGPRenderItemCheck.h"					// [NGP] character render items checked before EF_ObjectChange
 #include "NGPWindowMode.h"						// [NGP] fullscreen / windowed / borderless
 #include "NGPMouseCapture.h"						// [NGP] mouse capture only during play (windowed / borderless)
 #include "NGPCrashReport.h"						// [NGP] thread report on a crash
+#include "NGPMemWatch.h"						// [NGP] address space lines in log.txt (section 118)
 #include "NGPWeaponMaterials.h"					// [NGP] weapon material presets
+#include "NGPWeaponModels.h"						// [NGP] section 96 HD weapon models
 #include "NGPVanillaIsolation.h"				// [NGP] own cfgs, vanilla repair, mod language
 #include "NGPShaderCacheTime.h"				// [NGP] shader cache times across daylight saving time
 #include "NGPKeyboardLayout.h"					// [NGP] keyboard layout switching while the game runs
 #include "NGPInputFocus.h"						// [NGP] keys let go on focus changes
 #include "NGPSoundSpeed.h"						// [NGP] sound speed in slow motion (Adrenaline)
+#include "NGPSoundOcclusion.h"					// [NGP] section 123: muffled sound through walls
+#include "NGPRoomReverb.h"						// [NGP] section 126: room reverb
 #include "NGPHeapGuard.h"						// [NGP] CrySystem node allocator lock, stream proxies off the worker
+#include "NGPAITargetGuard.h"					// [NGP] dangling AI targets cleared before the AI update (section 125)
 #include "NGPLoadingScreen.h"					// [NGP] NGPlus level loading screen
 #include "NGPScorch.h"							// [NGP] burnt ground under vehicle wrecks
 #include "NGPBloodPool.h"						// [NGP] blood pools drawn by NGPlus
 #include "NGPVehicleBlood.h"					// [NGP] blood on vehicles
+#include "NGPFlatTyre.h"						// [NGP] flat tyres that turn
 #include "NGPKillCam.h"						// [NGP] kill camera: the view camera Lua places
+#include "NGPThirdPerson.h"					// [NGP] third person: the eased camera starts anew
+#include "NGPCover.h"						// [NGP] cover: out of it on a new level
+#include "NGPHold.h"	// [NGP] held AIs: reset on a load
+#include "NGPFpBody.h"						// [NGP] first-person body: reset on a level load
+#include "NGPCharViewDist.h"			// [NGP] character view distance: the sweep, reset on a level load
+#include "NGPObjViewDist.h"			// [NGP] object draw distance: e_obj_view_dist_ratio (section 120)
 #include "NGPPhotoMode.h"						// [NGP] photo mode: the world stopped, a free camera
+#include "NGPCharDecals.h"						// [NGP] character decal records: dropped on an editor reset
 
 #include "ScriptObjectBoids.h"
 #include "ScriptTimerMgr.h"
@@ -287,6 +303,9 @@ CXGame::~CXGame()
 	// at CXGame::Init), so it comes off first. The renderer's call of
 	// EF_ObjectChange points into CryGame.dll too.
 	NGP_RenderItemCheckShutdown();
+	NGP_SkyProbeShutdown();
+	NGP_TreeBudgetShutdown(m_pSystem);	// [NGP] section 130: the player's sprite ratio back in the cvar
+	NGP_SkyGuardShutdown();	// [NGP] the renderer's overflow branch back	// [NGP] sky probe: the CRESky vtable slots back
 	NGP_DeviceWatchShutdown(m_pSystem && m_pSystem->GetIRenderer() ? m_pSystem->GetIRenderer()->EF_Query(EFQ_D3DDevice) : NULL);
 	NGP_KeyboardLayoutShutdown(m_pSystem);	// [NGP] CryInput's listener list points into CryGame.dll
 	NGP_InputFocusShutdown();	// [NGP] the window subclass may outlive the game
@@ -294,6 +313,8 @@ CXGame::~CXGame()
 	NGP_PhotoShutdown(this);	// [NGP] photo mode: e_particles_debug back
 	NGP_TimeScaleRelease();	// [NGP] slow motion: give fixed_time_step back
 	NGP_PngShutdown();	// [NGP] GDI+ of photo mode's PNG files
+	NGP_RoomReverbShutdown();	// [NGP] section 126: our DSP unit freed while crysound lives
+	NGP_SoundOcclusionShutdown();	// [NGP] section 123: twins freed, CrySoundSystem's slots back (before the sound speed's)
 	NGP_SoundSpeedShutdown();	// [NGP] CrySoundSystem's import slots point into CryGame.dll
 	NGP_WeaponMaterialsShutdown();	// [NGP] weapon material XML back to CrySystem
 	NGP_ScorchShutdown(m_pSystem);	// [NGP] the 3D engine's render callback points into CryGame.dll; marks freed while the renderer lives
@@ -673,6 +694,18 @@ static void NGP_DeviceWatchLog(const char *pszLine)
 		s_pNGPWatchSystem->GetILog()->Log("%s", pszLine);	// : verbosity 1, reaches log.txt
 }
 
+// [NGP] Log sink of the sky probe (NGPSkyProbe.cpp).
+static void NGP_SkyProbeLog(const char *pszFmt, ...)
+{
+	char sz[512];
+	va_list args;
+	va_start(args, pszFmt);
+	_vsnprintf(sz, sizeof(sz), pszFmt, args);
+	va_end(args);
+	sz[sizeof(sz) - 1] = 0;
+	NGP_DeviceWatchLog(sz);
+}
+
 //////////////////////////////////////////////////////////////////////
 //! Initialize the game. This must be called before calling other functions of this class.
 bool CXGame::Init(struct ISystem *pSystem,bool bDedicatedSrv,bool bInEditor,const char *szGameMod)
@@ -684,6 +717,12 @@ bool CXGame::Init(struct ISystem *pSystem,bool bDedicatedSrv,bool bInEditor,cons
 
 	gISystem = pSystem;
 	NGP_HeapGuardInit(pSystem);	// [NGP] first: every later load runs with the allocator locked
+	{
+		// [NGP] AI target guard (NGPAITargetGuard.cpp, section 125)
+		char szNGPInfo[256];
+		NGP_AITargetGuardInit(pSystem, szNGPInfo, sizeof(szNGPInfo));
+		pSystem->GetILog()->Log("\001[NGP] AITargetGuard %s", szNGPInfo);
+	}
 	m_bDedicatedServer=bDedicatedSrv;
 	m_XAreaMgr.Init( pSystem );
 	m_bEditor=bInEditor;
@@ -727,6 +766,20 @@ bool CXGame::Init(struct ISystem *pSystem,bool bDedicatedSrv,bool bInEditor,cons
 		NGP_InputFocusInit(m_pSystem, NGP_WindowModeLog);
 		// [NGP] sound speed in slow motion (NGPSoundSpeed.cpp): before the UI starts any sound
 		NGP_SoundSpeedInit(NGP_WindowModeLog);
+		// [NGP] muffled sound through walls (NGPSoundOcclusion.cpp, section 123): rides on the sound speed hooks
+		NGP_SoundOcclusionInit(m_pSystem, NGP_WindowModeLog);
+		// [NGP] room reverb (NGPRoomReverb.cpp, section 126): a DSP unit of crysound's mixer; after the occlusion (its hooks feed it)
+		NGP_RoomReverbInit(m_pSystem, NGP_WindowModeLog);
+	}
+	// [NGP] Section 128: the physical world's entity grid is set only by the
+	// 3D engine's level load (SetupEntityGrid); CPhysicalWorld::Init leaves its
+	// axis and cells unset, and a ray cast before the first level read them
+	// (boot crash in RayWorldIntersection, CryPhysics.dll+0xC1710). An empty
+	// one-cell grid until then; the level load replaces it.
+	if (!m_bEditor && m_pSystem->GetIPhysicalWorld())
+	{
+		m_pSystem->GetIPhysicalWorld()->SetupEntityGrid(2, vectorf(0, 0, 0), 1, 1, 2048.0f, 2048.0f);
+		NGP_WindowModeLog("[NGP] PHYSGRID empty one-cell entity grid until the first level");
 	}
 	// [NGP] D3D9 device watch armed before the game init loads anything (the
 	// first frame used to arm it): the models loaded here get the watch's
@@ -739,13 +792,19 @@ bool CXGame::Init(struct ISystem *pSystem,bool bDedicatedSrv,bool bInEditor,cons
 	// [NGP] ngp_wmtl* (NGPWeaponMaterials.cpp); also in the editor, for the preview.
 	if (!m_bDedicatedServer)
 		NGP_WeaponMaterialsInit(m_pSystem);
+	// [NGP] section 96 ngp_wmodel_hd (NGPWeaponModels.cpp). Not on a dedicated
+	// server: without the CVar every path stays the game's.
+	if (!m_bDedicatedServer)
+		NGP_WeaponModelsInit(m_pSystem);
 
 	// Register game rendering callback.
 	//[Timur] m_p3DEngine->SetRenderCallback( OnRenderCallback,this );
-	// [NGP] The callback draws the burnt ground under vehicle wrecks (NGPScorch.cpp);
-	// not in the editor, which never loads NGPlus.
-	if (!m_bEditor && !m_bDedicatedServer)
-		NGP_ScorchInit(m_pSystem);
+	// [NGP] The callback draws the burnt ground under vehicle wrecks (NGPScorch.cpp)
+	// and the blood pools seen from outdoors. Also in the Sandbox editor, which
+	// runs NGPlus in its game mode and has no render callback of its own; there
+	// the marks never burn the level's grass or terrain (section 101).
+	if (!m_bDedicatedServer)
+		NGP_ScorchInit(m_pSystem, m_bEditor);
 	// [NGP] Blood pools drawn by NGPlus (NGPBloodPool.cpp): their containers draw through it.
 	NGP_BloodPoolInit(m_pSystem);
 	NGP_VehicleBloodInit(m_pSystem);	// [NGP] blood on vehicles
@@ -1187,13 +1246,37 @@ bool CXGame::Update()
 		char szInfo[160];
 		NGP_PatchBoxOcclusionLoop(szInfo, sizeof(szInfo));
 		m_pSystem->GetILog()->Log("\001[NGP] ENGINEPATCH %s", szInfo);
+		NGP_PatchPhysicsFanLimit(szInfo, sizeof(szInfo));
+		m_pSystem->GetILog()->Log("\001[NGP] ENGINEPATCH %s", szInfo);
+		// CryAnimation's character decals: found here, set by Lua (section 113).
+		NGP_PatchCharDecals(szInfo, sizeof(szInfo));
+		m_pSystem->GetILog()->Log("\001[NGP] ENGINEPATCH %s", szInfo);
 		// After CrySystem's own handler is in (NGPCrashReport.cpp).
 		NGP_InstallCrashReport();
 		m_pSystem->GetILog()->Log("\001[NGP] CRASHREPORT armed: Mods/FarCryNGPlus/crash_report.txt; %s",
 			NGP_CrashReportHelperInfo());
 	}
 	NGP_HeapCheckTick(m_pSystem);	// [NGP]
+	// [NGP] Section 118: how much of the 2 GB address space is left, every 30 s and when the
+	// window is minimized or comes back (NGPMemWatch.cpp). Not in the editor.
+	if (!m_bEditor)
+	{
+		char szNGPMem[600];
+		if (NGP_MemWatchTick(GetTickCount(), m_pSystem->GetIRenderer() ? m_pSystem->GetIRenderer()->GetHWND() : NULL,
+			szNGPMem, sizeof(szNGPMem)))
+			m_pSystem->GetILog()->Log("\001[NGP] %s", szNGPMem);
+	}
 	NGP_HeapGuardUpdate(this);	// [NGP] deferred stream proxies, ngp_heap_guard
+	NGP_CharDecalUpdate(m_pSystem);	// [NGP] ends a burst of character decals (section 113)
+	// [NGP] Character view distance (NGPCharViewDist.cpp): the sweep over the AI
+	// characters, four times a second. Not in the editor.
+	if (!m_bEditor)
+		NGP_CharViewDistUpdate(this);
+	// [NGP] Object draw distance and character detail (NGPObjViewDist.cpp,
+	// section 120): writes e_obj_view_dist_ratio / ca_LodBias when the wanted
+	// value changes. Not in the editor.
+	if (!m_bEditor)
+		NGP_ObjViewDistUpdate(this);
 	// [NGP] D3D9 device watch: device loss, Reset results, resources blocking a
 	// Reset, and the recovery of a Reset the retail renderer cannot finish.
 	// Not in the editor: its viewports are MFC windows.
@@ -1204,6 +1287,14 @@ bool CXGame::Update()
 			m_pSystem->GetIRenderer(), m_pSystem->GetIRenderer() ? m_pSystem->GetIRenderer()->GetHWND() : NULL,
 			NGP_DeviceWatchLog);
 		NGP_RenderItemCheckTick(m_pSystem->GetIRenderer());
+		// [NGP] section 130: the sky kept out of the renderer's object overflow (NGPSkyGuard.h), once the renderer has its device (not tied to the device watch: an overlay on the device turns the watch off)
+		if (m_pSystem->GetIRenderer() && m_pSystem->GetIRenderer()->EF_Query(EFQ_D3DDevice))
+			NGP_SkyGuardTick(m_pSystem->GetIRenderer(), NGP_SkyProbeLog);
+		// [NGP] section 130: far vegetation to sprites while the last frame's render objects near the pool's end (NGPTreeBudget.h); in single-player play only
+		NGP_TreeBudgetTick(m_pSystem, GetMyPlayer() && !m_bMenuOverlay && !IsMultiplayer(), NGP_SkyProbeLog);
+		// [NGP] sky probe (NGP_SKY_PROBE=1 only): frames of a running level whose main pass drew no sky
+		if (GetMyPlayer())
+			NGP_SkyProbeTick(m_pSystem->GetIRenderer(), NGP_SkyProbeLog);
 	}
 	// [NGP] Screen mode: r_Fullscreen / size from ngp_screen_mode, borderless window.
 	if (!m_bEditor && !m_bDedicatedServer)
@@ -1215,6 +1306,20 @@ bool CXGame::Update()
 		bool bNGPPlaying = GetMyPlayer() && !m_bMenuOverlay
 			&& !(m_bUIOverlay && m_pUISystem && m_pUISystem->IsMouseCursorVisible());
 		NGP_MouseCaptureTick(m_pSystem, NGP_WindowModeCurrent(), bNGPPlaying);
+		// [NGP] Section 123: looping sounds priced again and cross-faded, on the
+		// real clock (the async clock restarts on a level load: no step then).
+		{
+			static float s_fNGPOccLast = -1.0f;
+			float fNGPOccNow = m_pSystem->GetITimer() ? m_pSystem->GetITimer()->GetAsyncCurTime() : 0.0f;
+			float fNGPOccDt = (s_fNGPOccLast < 0.0f || fNGPOccNow < s_fNGPOccLast) ? 0.0f : fNGPOccNow - s_fNGPOccLast;
+			s_fNGPOccLast = fNGPOccNow;
+			if (fNGPOccDt > NGP_OCC_TICK_MAX_DT)
+				fNGPOccDt = NGP_OCC_TICK_MAX_DT;
+			NGP_SoundOcclusionTick(fNGPOccDt, !IsMultiplayer());
+			// [NGP] section 126: the room measured by rays, only while a level runs
+			// (the main menu has no player and no level to measure)
+			NGP_RoomReverbTick(fNGPOccDt, !IsMultiplayer() && GetMyPlayer() != NULL, bNGPPlaying);
+		}
 		// [NGP] The keyboard layout changed (a hotkey, or another window): CryInput's
 		// key names are built again (NGPKeyboardLayout.cpp); then the key names of
 		// Options > Controls, and Lua (NGP_OnKeyboardLayout, KeyboardLayout.lua).
@@ -1337,6 +1442,10 @@ bool CXGame::Update()
 	// [NGP] Slow motion: the timer update inside m_pSystem->Update reads it.
 	NGP_TimeScaleTick(bPause);
 
+	// [NGP] An AI target that is no live AI object, cleared before the AI
+	// update inside m_pSystem->Update runs Navigate on it (section 125).
+	NGP_AITargetGuardTick(m_pSystem, NGP_HeapGuardLog);
+
 	if (IsMultiplayer()) {
 		pe_params_flags pf; pf.flagsOR = pef_update;
 		for(ListOfPlayers::iterator	pl=m_DeadPlayers.begin(); pl!=m_DeadPlayers.end(); pl++)
@@ -1418,6 +1527,11 @@ bool CXGame::Update()
 	// [NGP] Photo mode: its key in play; in the pause its exit keys, Lua's
 	// camera and the view camera the client update would have set (NGPPhotoMode.h).
 	NGP_PhotoBeforeRender(this);
+
+	// [NGP] Flat tyres: their objects take the real wheels' slots (the
+	// entities' update put the physics there) and the flat shape for the
+	// turned wheel, before the render (NGPFlatTyre.h, section 119).
+	NGP_FlatTyresFrame(m_pSystem);
 
 	// system rendering
 	if (bRenderFrame)
@@ -1935,6 +2049,14 @@ void CXGame::LoadLevelCS(bool keepclient, const char *szMapName, const char *szM
 	NGP_ResetSaveThumbnail(); // [NGP] no thumbnail of the previous level's save
 	NGP_PhotoReset(this, "level load"); // [NGP] no photo mode into the next level
 	NGP_ViewCamReset(this, "level load"); // [NGP] no kill camera into the next level
+	NGP_ThirdPersonReset(); // [NGP] third person: the camera distance anew
+	NGP_CoverReset();	// [NGP] cover: out of it
+	NGP_HoldResetAll(this, "level load"); // [NGP] no held AI across a load
+	NGP_FpBodyReset(); // [NGP] the first-person body looks the new character up
+	NGP_CharViewDistReset(); // [NGP] the entity ids start over: the character view distance meets the characters anew
+	NGP_SoundOcclusionReset(); // [NGP] section 123: the loops followed go with the level
+	NGP_RoomReverbReset(); // [NGP] section 126: the voices and the tail go with the level
+	NGP_FlatTyresClear(); // [NGP] the entity ids start over: no flat tyre of the old level (section 119)
 
 	if (m_pUISystem)
 	{
@@ -2120,9 +2242,41 @@ bool CXGame::IsMultiplayer()
 };
 
 //////////////////////////////////////////////////////////////////////////
+// [NGP] The Sandbox editor's switch into or out of game mode (section 101).
+// Only the editor calls ResetState: CGameEngine::SetGameMode on Ctrl+G and on
+// the way back, SetSimulationMode on Ctrl+P (Editor/GameEngine.cpp). Before
+// it the editor cleared the 3D engine's particles and decals (the characters'
+// too) and, on the way back, removed the entities spawned in game mode; the
+// level's own entities stay and get OnReset below. What NGPlus keeps outside
+// those entities goes here, the way a level load drops it (LoadLevelCS), and
+// then NGP_OnEditorReset (EditorMode.lua) resets the Lua modules and the
+// fields kills left on the level's AIs, before their OnReset reads them.
+static void NGP_EditorReset(CXGame *pGame)
+{
+	ISystem *pSystem = pGame->GetSystem();
+	NGP_ClearBulletSnapshotsCPP();
+	NGP_PhotoReset(pGame, "editor reset");
+	NGP_ViewCamReset(pGame, "editor reset");
+	NGP_HoldResetAll(pGame, "editor reset");
+	NGP_CharDecalForgetAll();
+	NGP_VehicleBloodClear();
+	NGP_FlatTyresClear();
+	NGP_ScorchClear(pSystem);
+
+	IScriptSystem *pSS = pSystem->GetIScriptSystem();
+	HSCRIPTFUNCTION hFunc = pSS ? pSS->GetFunctionPtr("NGP_OnEditorReset") : NULL;
+	if (!hFunc)
+		return;
+	pSS->BeginCall(hFunc);
+	pSS->EndCall();
+	pSS->ReleaseFunc(hFunc);
+}
+
 void CXGame::ResetState(void)
 {
 //	m_PlayersWithLighs.clear();
+	if (m_bEditor)
+		NGP_EditorReset(this);	// [NGP] before the entities' OnReset
 	m_pSystem->GetIEntitySystem()->ResetEntities();
 	if (GetMyPlayer())
 	{

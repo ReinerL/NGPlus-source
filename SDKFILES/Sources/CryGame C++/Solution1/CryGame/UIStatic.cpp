@@ -995,15 +995,12 @@ int CUIStatic::GetText(IFunctionHandler *pH)
 	}
 
 	char	szString[1024] = {0,0};
-	int		iStringSize = min(m_vLines[0].szText.size(), 1023);
-	wchar_t *pChar = (wchar_t *)m_vLines[0].szText.c_str();
 
-	int i = 0;
-	while (*pChar)
-	{
-		szString[i++] = (char)*pChar++;
-	}
-	szString[i] = 0;
+	// [NGP] the ANSI code page's bytes of the wide text, like every getter that gives text back to Lua
+	// (CUISystem::ConvertToString, NGPAnsiText.h): SetText widens a Lua string with the code page, so
+	// the low byte of each character no longer gives it back; the old loop also ran past the buffer
+	// on a line of 1024 characters.
+	m_pUISystem->ConvertToString(szString, m_vLines[0].szText, 1023);
 
 	return pH->EndFunction(szString);
 }
@@ -1103,16 +1100,11 @@ int CUIStatic::GetLine(IFunctionHandler *pH)
 
 	if (iLine < (int)m_vLines.size())
 	{
-		
-		int		iStringSize = min(m_vLines[iLine].szText.size(), 1023);
-		wchar_t *pChar = (wchar_t *)m_vLines[iLine].szText.c_str();
-
-		int i = 0;
-		while (*pChar)
-		{
-			szString[i++] = (char)*pChar++;
-		}
-		szString[i] = 0;
+		// [NGP] the ANSI code page's bytes of the wide text, like every getter that gives text back to Lua
+		// (CUISystem::ConvertToString, NGPAnsiText.h): SetText widens a Lua string with the code page, so
+		// the low byte of each character no longer gives it back; the old loop also ran past the buffer
+		// on a line of 1024 characters.
+		m_pUISystem->ConvertToString(szString, m_vLines[iLine].szText, 1023);
 	}
 
 	return pH->EndFunction(szString);

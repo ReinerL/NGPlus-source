@@ -139,9 +139,13 @@ bool NGP_ScorchInfo(int nId, float &fAlpha, int &nVerts, int &nTris, int &nSubmi
 // tests.
 void NGP_ScorchStats(int &nMarks, int &nCallbacks, int &nSubmitted, int &nLevelLoads);
 
-// CXGame::Init (not in the editor): registers the render callback.
+// CXGame::Init (also in the Sandbox editor, which has no render callback of
+// its own): registers the render callback. With bEditor the marks never burn
+// (NGP_ScorchBurn changes nothing): the burned-out heightmap points and the
+// vegetation taken away would stay on the level after its game mode, and
+// the editor keeps its own vegetation map (section 101).
 // ~CXGame: takes it off and frees every mark while the renderer lives.
-void NGP_ScorchInit(ISystem *pSystem);
+void NGP_ScorchInit(ISystem *pSystem, bool bEditor);
 void NGP_ScorchShutdown(ISystem *pSystem);
 
 #endif // NGP_SCORCH_H

@@ -40,6 +40,8 @@
 #include <IMovieSystem.h>
 #include "ScriptObjectSynched2DTable.h"	// CScriptObjectSynched2DTable
 #include "Synched2DTable.h"							// CSynched2DTable
+#include "NGPAISight.h"	// [NGP] a copy of the occlusion planes (Game:NGPAISeesPoint)
+#include "NGPObjViewDist.h"	// [NGP] the brush draw distance around the level load (section 120)
 
 
 //////////////////////////////////////////////////////////////////////
@@ -810,6 +812,7 @@ void CXSystemBase::LoadXMLNode(XDOM::IXMLDOMNode *pInputNode, bool bSpawn)
 						
 						if (!pAISystem->CreatePath(pName->getText(),AREATYPE_OCCLUSION_PLANE))
 							CryError("[AIERROR] DUPLICATE OCCLUSION PLANE NAME FOUND [%s]. Change it in the editor and re-export.",pName->getText());
+						NGP_OcclusionPlaneBegin(m_pGame->m_currentLevel.c_str(), pName->getText());	// [NGP] Game:NGPAISeesPoint
 
 						pPointsTagList = pNode->getElementsByTagName("Points");
 						if (!pPointsTagList) continue;
@@ -831,6 +834,7 @@ void CXSystemBase::LoadXMLNode(XDOM::IXMLDOMNode *pInputNode, bool bSpawn)
 								pPos=pThePoint->getAttribute("Pos");
 								Vec3 pos = StringToVector(pPos->getText());
 								pAISystem->AddPointToPath(pos,pName->getText(),AREATYPE_OCCLUSION_PLANE);
+								NGP_OcclusionPlaneAddPoint(pName->getText(), pos);	// [NGP] Game:NGPAISeesPoint
 							}
 						}
 
@@ -1561,7 +1565,12 @@ bool CXSystemBase::LoadLevelCommon( SMissionInfo &missionInfo )
 	// Start by loading a level in 3D Engine.
 	//////////////////////////////////////////////////////////////////////////
 	NGP_ScorchLevelLoad(m_pSystem);	// [NGP] burnt ground: marks are of the last level's terrain
-	if (!m_pGame->m_p3DEngine->LoadLevel( missionInfo.sLevelFolder.c_str(),missionInfo.sMissionName.c_str() ))
+	// [NGP] The brush draw distance (section 120): e_obj_view_dist_ratio raised
+	// only while the 3D engine caches the brushes' and vegetation's maximum.
+	NGP_ObjViewDistLevelLoadBegin(m_pGame);
+	const bool bNGPLevelLoaded = m_pGame->m_p3DEngine->LoadLevel( missionInfo.sLevelFolder.c_str(),missionInfo.sMissionName.c_str() );
+	NGP_ObjViewDistLevelLoadEnd(m_pGame);	// [NGP] the engine's value back, also after a failed load
+	if (!bNGPLevelLoaded)
 	{
 		return false;
 	}

@@ -11,6 +11,7 @@
 #define NGP_LOAD_MAX_TIPS  64
 #define NGP_LOAD_MAX_SHOTS 8
 #define NGP_LOAD_MAX_OBJ   8	// the save's objectives (Lua gives obj_rows of them)
+#define NGP_LOAD_MAX_REPORT_COLS 6	// columns of the previous-level strip (KILL_STATS_SPEC.md)
 #define NGP_LOAD_RANGE_UNKNOWN 0x7fffffff	// the vanilla code's range before it knows one
 #define NGP_LOAD_GAP_BUCKETS 6		// gap histogram: < 40, 100, 250, 500, 1000 ms, longer
 #define NGP_LOAD_MAX_STALL_LINES 40	// "stall" log lines of one load
@@ -36,11 +37,13 @@ struct NGPLoadLayout
 	int nBarSegments;
 	float fSweepDegPerSec, fBgBright, fPanelAlpha, fCorner, fCornerW, fBorderW, fMarker, fFrameMs;
 	float fObjBox, fObjRowGap;
+	float fReportH, fReportHead, fReportLabel, fReportValue, fReportDelta, fReportPad, fReportGap;	// the previous-level strip
 	int nObjLines;
 	float fAnimDtMax, fStallMs;
 	NGPLoadColor cAccent, cText, cMuted, cDim, cLabel, cPanel, cBorder, cCorner;
 	NGPLoadColor cXP, cXPTrack, cTier, cTrack, cTipBox, cMarker, cBrief, cTip;
 	NGPLoadColor cObj, cObjDone, cObjDoneBox;
+	NGPLoadColor cBetter, cWorse;	// the strip's differences against the run before
 };
 
 struct NGPLoadPerk { NGPLoadTex tex; int nTier; };
@@ -57,6 +60,21 @@ struct NGPLoadGaps
 
 // One of the save's objectives: its text (translated) and whether it is done.
 struct NGPLoadObj { wstring w; bool bDone; };
+
+// One column of the previous-level strip: label, value and the difference
+// against the run before (nSign 1 better, -1 worse, 0 the same, 2 none).
+struct NGPLoadReportCol { wstring wLabel, wValue, wDelta; int nSign; };
+
+// The strip about the level just left (Lua gives `report`, LoadingScreen.lua,
+// KILL_STATS_SPEC.md): a header (head, level, the run at the right) over
+// columns. bOn: there is one to draw.
+struct NGPLoadReport
+{
+	bool bOn;
+	wstring wHead, wLevel, wRight;
+	int nCols;
+	NGPLoadReportCol aCol[NGP_LOAD_MAX_REPORT_COLS];
+};
 
 struct NGPLoadState
 {
@@ -93,6 +111,8 @@ struct NGPLoadState
 	NGPLoadObj aObj[NGP_LOAD_MAX_OBJ];	// none: the brief instead
 	int nObj;
 	int nObjLinesDrawn;		// lines of them the last frame drew (stats)
+	NGPLoadReport report;	// the previous-level strip (none: bOn false)
+	int nReportColsDrawn;	// columns of it the last frame drew (stats)
 	// Game:NGPLoadingScreenStats
 	int nBegins, nVanilla, nOwnFrames, nOverlayFrames, nEnds, nTicksTotal, nTexLoaded, nTexMissing, nPumpLost;
 	int nOwnFrames0, nOverlayFrames0;	// the counts when this load began (its log line)

@@ -133,6 +133,9 @@ public:
 	int SetCellSpacing(IFunctionHandler *pH);
 	int GetCellSpacing(IFunctionHandler *pH);
 
+	// [NGP] Alternate rows tinted (UI_LOOK_SPEC, CRYGAME_DLL_SPEC section 111): SetRowStripeColor("r g b a")
+	int SetRowStripeColor(IFunctionHandler *pH);
+
 	int SetItemHeight(IFunctionHandler *pH);
 	int GetItemHeight(IFunctionHandler *pH);
 
@@ -211,6 +214,7 @@ private:
 	CUIListColumnList	m_vColumnList;
 
 	color4f			m_cSelectionColor;
+	color4f			m_cRowStripeColor;	// [NGP] tint of every odd row; alpha 0 (the default) draws none
 
 	bool							m_bVerticalScrollBar;
 	bool							m_bHorizontalScrollBar;

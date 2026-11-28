@@ -26,6 +26,7 @@
 #include "UIVideoPanel.h"
 #include "UIScreen.h"
 #include "ScriptObjectUI.h"
+#include "NGPAnsiText.h"	// [NGP] wide text -> the ANSI code page's bytes for Lua
 
 //////////////////////////////////////////////////////////////////////
 #define UI_MOUSE_VISIBLE				(1 << 0)
@@ -5045,7 +5046,11 @@ int CUISystem::ConvertToString(char *szString, const wstring &szWString, int iMa
 		// add other special cases here
 		else
 		{
-			char cChar = (char)pChar[iSize];
+			// [NGP] the byte of the system's ANSI code page, not the low byte
+			// of the wide character: an edit box keeps typed text widened
+			// with CP_ACP, so Cyrillic came back as other characters (a
+			// typed name reached Lua as "0DDK?0D?+"). NGPAnsiText.h
+			char cChar = NGP_WideCharToAnsi(pChar[iSize], CP_ACP);
 
 			if (cChar != 0)
 			{
@@ -5070,7 +5075,8 @@ int CUISystem::ConvertToString(string &szString, const wstring &szWString)
 
 	while (*pChar)
 	{
-		szString.push_back((char)*pChar++);
+		// [NGP] the ANSI code page's byte, see the char* overload
+		szString.push_back(NGP_WideCharToAnsi(*pChar++, CP_ACP));
 	}
 
 	return 1;

@@ -102,6 +102,7 @@ public:
   int MakeWeaponAvailable(IFunctionHandler *pH);
 	int NGPSetWeaponSlot(IFunctionHandler *pH);		// [NGP] inventory: (slot 0..3, classid) -> 1 / nil
 	int NGPPrevWeapon(IFunctionHandler *pH);		// [NGP] inventory: () -> classid / nil; (classid / -1) sets it
+	int NGPOwnWeapon(IFunctionHandler *pH);		// [NGP] heal: (classid, 1 / 0) -> 1 / nil
 
 
 	int InitWeapons(IFunctionHandler *pH);
@@ -221,6 +222,15 @@ public:
 	int UseLadder(IFunctionHandler *pH);
 	int NGPLadderMove(IFunctionHandler *pH);		// [NGP] AI ladders: (x, y, z, speed [, anim_speed]) / () -> 1
 	int NGPLadderInfo(IFunctionHandler *pH);		// [NGP] AI ladders: -> { on, move, vx, vy, vz }
+	int NGPHold(IFunctionHandler *pH);			// [NGP] held AI: (holder id, holder bone, own bone, ox, oy, oz, yaw, blend, holster) -> 1 / nil
+	int NGPHoldView(IFunctionHandler *pH);		// [NGP] the held player's locked view: (look bone, cx, cy, cz, lx, ly, lz, blend) -> 1 / nil
+	int NGPHoldRelease(IFunctionHandler *pH);	// [NGP] held AI: ([select_weapon]) -> 1
+	int NGPHoldInfo(IFunctionHandler *pH);		// [NGP] held AI: -> { on, holder, blended, weapon }
+	int NGPKeepBody(IFunctionHandler *pH);		// [NGP] mutants eat: a dead AI's body stays (seconds) -> its timer / nil
+	int NGPAimState(IFunctionHandler *pH);		// [NGP] the AI aim model: () -> an AI's aim clocks and this frame's offset (section 104)
+	int NGPSniper(IFunctionHandler *pH);		// [NGP] AI snipers: ([mode 0 / 1 / 2]) -> shots fired with the permit (section 105)
+	int NGPLimp(IFunctionHandler *pH);		// [NGP] wounded mercs limp: ([0 / 1]) -> 1 / 0 (section 108)
+	int NGPUnarmed(IFunctionHandler *pH);		// [NGP] disarmed mercs' clips: ([0 / 1]) -> 1 / 0 (section 117)
 	int GetCrosshairState(IFunctionHandler *pH);
 	int ResetCamera(IFunctionHandler *pH);
 	int ResetRotateHead(IFunctionHandler *pH);

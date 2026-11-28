@@ -1209,9 +1209,11 @@ int CScriptObjectUI::NGPDrawFlatButton(IFunctionHandler *pH)
 ////////////////////////////////////////////////////////////////////////// 
 // [NGP] UI:NGPEditBoxCodes(editbox): the Unicode code points of an edit
 // box's text, { n = count, [1] = first, ... }; nil when the argument is no
-// edit box. The widget's own GetText keeps only the low byte of each
-// character (CUISystem::ConvertToString): a Cyrillic letter comes back as a
-// Latin one. For the autotest keys_layout_switch (KEYBOARD_LAYOUT_SPEC.md).
+// edit box. Before the ANSI text fix (CRYGAME_DLL_SPEC.md, "UI text and the
+// ANSI code page") the widget's own GetText kept only the low byte of each
+// character: a Cyrillic letter came back as a Latin one; it now gives the
+// code page's byte, and this gives the character itself. For the autotest
+// keys_layout_switch (KEYBOARD_LAYOUT_SPEC.md).
 int CScriptObjectUI::NGPEditBoxCodes(IFunctionHandler *pH)
 {
 	if (pH->GetParamCount() < 1 || pH->GetParamType(1) != svtObject)

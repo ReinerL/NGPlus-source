@@ -23,6 +23,7 @@
 #include <I3DEngine.h>
 #include <CryParticleSpawnInfo.h>
 #include "NGPDismember.h"
+#include "NGPPreloadPin.h"
 
 #define NGP_DISMEMBER_MAX_SLOT 255	// CryModelState::SetSubmesh refuses nSlot & ~0xFF
 
@@ -93,6 +94,9 @@ int NGP_DismemberAdd(ISystem *pSystem, int nEntityId, const char *pszFile, bool 
 	return -1;
 }
 
+// [NGP] section 99: the preloaded parts stay until the level changes.
+static NGP_PreloadPins<ICryCharManager, ICryCharModel> s_PreloadPins;
+
 bool NGP_DismemberPreload(ISystem *pSystem, const char *pszFile)
 {
 	if (!pSystem || !pszFile || !pszFile[0])
@@ -100,7 +104,7 @@ bool NGP_DismemberPreload(ISystem *pSystem, const char *pszFile)
 	ICryCharManager *pManager = pSystem->GetIAnimationSystem();
 	if (!pManager)
 		return false;
-	return pManager->LoadModel(pszFile) != NULL;
+	return s_PreloadPins.Load(pManager, pszFile, ICryCharManager::nHintModelPersistent);
 }
 
 bool NGP_DismemberRemove(ISystem *pSystem, int nEntityId, unsigned nSlot)

@@ -159,6 +159,8 @@ void CScriptObjectAI::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectAI,GetPerception);
 	REG_FUNC(CScriptObjectAI,GetNearbyThreats); // [NGP]
 	REG_FUNC(CScriptObjectAI,NGPGetAlertLevel); // [NGP]
+	REG_FUNC(CScriptObjectAI,NGPGetObjectPos); // [NGP] AI snipers: a shoot-spot anchor's position (section 105)
+	REG_FUNC(CScriptObjectAI,NGPGetTargetPos); // [NGP] §106
 	REG_FUNC(CScriptObjectAI,DrawImageRotated); // [NGP]
 	REG_FUNC(CScriptObjectAI,RegisterWithAI);
 	REG_FUNC(CScriptObjectAI,AIBind);
@@ -1034,6 +1036,70 @@ int CScriptObjectAI::NGPGetAlertLevel(IFunctionHandler *pH)
 	if (nAlert < 0)
 		return pH->EndFunctionNull();
 	return pH->EndFunction(nAlert);
+}
+
+// [NGP] AI:NGPGetObjectPos(name, type) -> {x, y, z} of the AI object of that
+// type and name (an anchor AI:FindObjectOfType handed out), nil when there is
+// none. AI snipers keep a move to a shoot spot at their own height
+// (AI_AIM_SPEC.md "Snipers", CRYGAME_DLL_SPEC section 105).
+int CScriptObjectAI::NGPGetObjectPos(IFunctionHandler *pH)
+{
+	if (pH->GetParamCount() < 2)
+		return pH->EndFunctionNull();
+	const char *szName = NULL;
+	int nType = 0;
+	if (!pH->GetParam(1, szName) || !szName || !pH->GetParam(2, nType) || !m_pAISystem)
+		return pH->EndFunctionNull();
+	IAIObject *pObject = m_pAISystem->GetAIObjectByName((unsigned short)nType, szName);
+	if (!pObject)
+		return pH->EndFunctionNull();
+	CScriptObjectVector vOut(m_pScriptSystem);
+	vOut = (Vec3d)pObject->GetPos();
+	return pH->EndFunction(*vOut);
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] §106 NGPGetTargetPos(entity_id) -> { x, y, z, kind } of the AI's
+// attention target: the AI system's own object, so a sound is where it was
+// heard and a memory where the target was seen last, not where the player is
+// now. kind: 3 the player seen, 2 a memory, 1 a sound, 0 anything else.
+// nil without an AI, a pipe user or a target. A chimp lying in wait acts on
+// what it heard (NGP_MutantAmbush, AI_BEHAVIOUR_SPEC.md "Chimp ambush").
+int CScriptObjectAI::NGPGetTargetPos(IFunctionHandler *pH)
+{
+	int nID = 0;
+	if (pH->GetParamCount() < 1 || !pH->GetParam(1, nID) || !m_pEntitySystem)
+		return pH->EndFunctionNull();
+	IEntity *pEntity = m_pEntitySystem->GetEntity(nID);
+	if (!pEntity)
+		return pH->EndFunctionNull();
+	IAIObject *pAI = pEntity->GetAI();
+	if (!pAI)
+		return pH->EndFunctionNull();
+	IPipeUser *pPipeUser = NULL;
+	if (!pAI->CanBeConvertedTo(AIOBJECT_PIPEUSER, (void**)&pPipeUser))
+		return pH->EndFunctionNull();
+	IAIObject *pTarget = pPipeUser->GetAttentionTarget();
+	if (!pTarget)
+		return pH->EndFunctionNull();
+	SOBJECTSTATE *pState = pAI->GetState();
+	int nKind = 0;
+	if (pState && pState->bSound)
+		nKind = 1;
+	if (pState && pState->bMemory)
+		nKind = 2;
+	IEntity *pPlayerEntity = m_pGame ? m_pGame->GetMyPlayer() : NULL;
+	if (nKind == 0 && pPlayerEntity
+		&& (pTarget->GetType() == AIOBJECT_PLAYER || pTarget->GetType() == AIOBJECT_PUPPET)
+		&& (IEntity *)pTarget->GetAssociation() == pPlayerEntity)
+		nKind = 3;
+	Vec3 vPos = pTarget->GetPos();
+	_SmartScriptObject pResult(m_pScriptSystem);
+	pResult->SetValue("x", vPos.x);
+	pResult->SetValue("y", vPos.y);
+	pResult->SetValue("z", vPos.z);
+	pResult->SetValue("kind", nKind);
+	return pH->EndFunction(*pResult);
 }
 
 //////////////////////////////////////////////////////////////////////

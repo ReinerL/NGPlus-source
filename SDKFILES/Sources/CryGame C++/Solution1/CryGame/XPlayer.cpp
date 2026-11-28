@@ -22,6 +22,12 @@
 #include "WeaponSystemEx.h"
 #include "ScriptObjectStream.h"
 #include "NGPPhotoMode.h"	// [NGP] photo mode: the hidden body draws nowhere
+#include "NGPThirdPerson.h"	// [NGP] third person: the shoulder camera, the converging shot
+#include "NGPCover.h"		// [NGP] cover: at a wall, along it, crouched behind low cover
+#include "NGPFpBody.h"	// [NGP] first-person body: the legs and the shadow in first person
+#include "NGPBodyShadows.h"	// [NGP] body shadows: no shadow of the player from his own flashlight (section 122)
+#include "NGPLimpRules.h"	// [NGP] wounded mercs limp (section 108)
+#include "NGPUnarmedRules.h"	// [NGP] disarmed mercs' clips (section 117)
 
 #include <IEntitySystem.h>
 #include <IAISystem.h>
@@ -388,7 +394,40 @@ CPlayer::CPlayer(CXGame *pGame) :
 	m_fNGPLadderStamp = 0.0f;
 	m_bNGPLadderSaved = false;
 	m_fNGPLadderSaved[0] = m_fNGPLadderSaved[1] = m_fNGPLadderSaved[2] = m_fNGPLadderSaved[3] = 0.0f;
+	m_bNGPHeld = false;					// [NGP] held AI (NGPHold.h)
+	m_bNGPBreathKey = false;				// [NGP] the Hold Breath key, any weapon
+	m_bNGPNoCycle = false;					// [NGP] section 131: the wheel switches weapons
+	m_nNGPHolder = 0;
+	m_szNGPHolderBone[0] = 0;
+	m_szNGPHeldBone[0] = 0;
+	m_vNGPHeldOffset.Set(0,0,0);
+	m_fNGPHeldYaw = 0.0f;
+	m_fNGPHeldBlend = 0.0f;
+	m_fNGPHeldT0 = 0.0f;
+	m_vNGPHeldFrom.Set(0,0,0);
+	m_fNGPHeldFromYaw = 0.0f;
+	m_fNGPHeldStamp = 0.0f;
+	m_nNGPHeldWeapon = -1;
+	m_bNGPHeldColl = false;
+	m_bNGPHeldPlayer = false;
+	m_nNGPHeldFlags = 0;
+	m_nNGPHeldColliderFlags = 0;
+	m_bNGPHeldView = false;				// [NGP] the held player's locked view
+	m_szNGPHeldLookBone[0] = 0;
+	m_vNGPHeldCamOffset.Set(0,0,0);
+	m_vNGPHeldLookOffset.Set(0,0,0);
+	m_fNGPHeldViewT0 = 0.0f;
+	m_fNGPHeldViewBlend = 0.0f;
+	m_vNGPHeldViewFrom.Set(0,0,0);
+	m_vNGPHeldViewPos.Set(0,0,0);
+	m_vNGPHeldViewAngles.Set(0,0,0);
 	m_fNGPDecalLodScale = 1.0f;			// [NGP] character decals
+	NGP_AimReset(m_NGPAim);				// [NGP] the AI aim model
+	m_nNGPSniper = 0;						// [NGP] AI snipers
+	m_nNGPSniperShots = 0;
+	m_fNGPSniperStamp = 0.0f;
+	m_bNGPLimp = false;						// [NGP] wounded mercs limp
+	m_bNGPUnarmed = false;					// [NGP] disarmed mercs' clips
 	m_vHeadAngles.Set(0,0,0);
 
 	m_AreaUser.SetGame( pGame );
@@ -610,6 +649,8 @@ void CPlayer::UpdateRotateHead()
 	{
 		if( m_pEntity->GetCurrentAnimation(0, 3)>=0
 			|| m_pEntity->IsBound()
+			|| m_bNGPHeld									// [NGP] held
+			|| NGP_CoverActive(this)						// [NGP] cover: the body faces along the wall
 			|| m_stats.onLadder 							// no rotatehead on ladders
 			//			|| m_stats.landing || m_stats.flying			// no rotatehead while jumping
 			)
@@ -745,6 +786,11 @@ void CPlayer::Update()
 {
 	FUNCTION_PROFILER( GetISystem(),PROFILE_GAME );
 
+	// [NGP] Third person: the close view ends before the early returns below
+	// (a death draws the body again for the death camera; section 124)
+	NGP_ThirdPersonGuard(m_pGame, this);
+	NGP_CoverGuard(m_pGame, this);	// [NGP] cover ends where it cannot go on (section 127)
+
 	bool bMyPlayer = IsMyPlayer();
 	bool bPlayerVisible = bMyPlayer || IsVisible();
 
@@ -788,6 +834,9 @@ void CPlayer::Update()
 	}
 	else if(m_pGame->p_limp->GetIVal() == 2)	// limp always
 		m_stats.bIsLimping = true;
+	// [NGP] Wounded mercs limp (section 108): the per-AI switch of cnt:NGPLimp
+	// over p_limp (which clears the flag every update at 0).
+	m_stats.bIsLimping = NGPLimping(m_stats.bIsLimping, m_bNGPLimp);
 
 	if(bMyPlayer &&  m_pGame->m_bHideLocalPlayer)
 	{
@@ -796,12 +845,20 @@ void CPlayer::Update()
 		m_AreaUser.SetEntity( GetEntity());
 		m_pGame->m_XAreaMgr.UpdatePlayer( m_AreaUser );
 		UpdateCamera();
+		// [NGP] First-person body: the shadow flag NGP_FpBodyUpdate keeps on in
+		// first person goes off while a cutscene hides the player, as vanilla's
+		// UpdateFirstPersonView leaves it: the shadow maps draw a hidden body
+		// too (OnDraw tests its draw flag only at recursion level 0) (section 84)
+		if (m_bFirstPerson)
+			m_pEntity->SetRndFlags(ERF_CASTSHADOWMAPS | ERF_CASTSHADOWVOLUME, false);
 		return;
 	}
 
 	m_bRotateHead = m_pEntity->GetCurrentAnimation(0, 3)<0 && m_pGame->p_RotateHead->GetIVal()!=0 &&
-					IsAlive() && !m_pEntity->IsBound() 
+					IsAlive() && !m_pEntity->IsBound()
 					&& !m_stats.onLadder 							// no rotatehead on ladders
+					&& !m_bNGPHeld									// [NGP] nor in a hand that holds it
+				&& !NGP_CoverActive(this)						// [NGP] nor in cover: the body faces along the wall (section 127)
 					&& !m_bIsFish									// it's not a fish
 					//	&& m_pEntity->WasVisible()   //Removed to fix BUG6238 (you always hear Valeries footsteps when she is behind you)
 					;
@@ -927,6 +984,9 @@ void CPlayer::Update()
 
 		// update the camera
 		UpdateCamera();
+		// [NGP] Third person: the camera over the shoulder, after the
+		// vanilla chase camera (section 124)
+		NGP_ThirdPersonCamera(m_pGame, this);
 	}
 
 	if (bPlayerVisible)
@@ -939,6 +999,10 @@ void CPlayer::Update()
 		{
 			m_pEntity->SetRegisterInSectors(false);
 			UpdateFirstPersonView();
+			// [NGP] First-person body: the shadow UpdateFirstPersonView just
+			// turned off, the legs part on the character (section 84)
+			if (bMyPlayer)
+				NGP_FpBodyUpdate(m_pGame, this);
 		}
 		else
 		{
@@ -1071,7 +1135,8 @@ void CPlayer::UpdatePhysics(float fDeltaTime)
 
 	// when on ladder - no gravity
 	// when using mounted weapon - no gravity
-	if(m_stats.onLadder || m_pMountedWeapon )
+	// [NGP] held by another character's bone (NGPHold.h) - no gravity
+	if(m_stats.onLadder || m_pMountedWeapon || m_bNGPHeld )
 	{
 		SetGravityOverride(0.0f);
 	}
@@ -1558,8 +1623,14 @@ void CPlayer::ProcessMovements(CXEntityProcessingCmd &cmd, bool bScheduled)
 		m_stats.stamina = m_staminaClient;
 	}
 
+	// [NGP] The Hold Breath key for every weapon, a dead player's off (the Lua
+	// property ngp_breath_key; the RL scope's target lock reads it).
+	m_bNGPBreathKey = false;
+
 	if (!IsAlive())
 		return;
+
+	m_bNGPBreathKey = cmd.CheckAction(ACTION_HOLDBREATH);
 
 	if (cmd.CheckAction(ACTION_FLASHLIGHT))
 	{
@@ -1619,6 +1690,20 @@ void CPlayer::ProcessMovements(CXEntityProcessingCmd &cmd, bool bScheduled)
 		return;
 	}
 
+	// [NGP] held by another character's bone (NGPHold.h): as at a mounted gun,
+	// the look and the weapon work, no walking, jumping or stance change
+	if (m_bNGPHeld)
+	{
+		m_Sprinting = false;
+		return;
+	}
+
+	// [NGP] cover (section 127): no jump, prone, sprint, lean, shot, grenade or
+	// zoom while at the wall
+	NGP_CoverProcessCmd(this, cmd);
+	if (NGP_CoverActive(this))
+		m_Running = false;
+
 	if (m_nSelectedWeaponID != -1)
 	{
 		WeaponParams wp;
@@ -1644,7 +1729,8 @@ void CPlayer::ProcessMovements(CXEntityProcessingCmd &cmd, bool bScheduled)
 			cmd.RemoveAction(ACTION_MOVEMODE_TOGGLE);
 		}
 
-		bool bGoCrouch = cmd.CheckAction(ACTION_MOVEMODE) || m_bStayCrouch;
+		bool bGoCrouch = cmd.CheckAction(ACTION_MOVEMODE) || m_bStayCrouch
+			|| NGP_CoverCrouch(this);	// [NGP] behind low cover: crouched (section 127)
 		bool bGoProne = cmd.CheckAction(ACTION_MOVEMODE2);
 
 		if (m_stats.crouch && !m_bSwimming && !m_stats.onLadder)
@@ -1699,7 +1785,8 @@ void CPlayer::ProcessMovements(CXEntityProcessingCmd &cmd, bool bScheduled)
 
 	int bJump = 0;
 
-	if (  (	cmd.CheckAction(ACTION_WALK)^m_bAlwaysRun)&&
+	if (  !NGP_CoverActive(this) &&	// [NGP] cover: walking only (section 127)
+			(	cmd.CheckAction(ACTION_WALK)^m_bAlwaysRun)&&
 				(	cmd.CheckAction(ACTION_MOVE_RIGHT)||cmd.CheckAction(ACTION_MOVE_LEFT) ||
 					cmd.CheckAction(ACTION_MOVE_FORWARD)||cmd.CheckAction(ACTION_MOVE_BACKWARD) ) &&
 					!m_stats.bForceWalk )
@@ -2166,6 +2253,10 @@ void CPlayer::ProcessMovements(CXEntityProcessingCmd &cmd, bool bScheduled)
 	pPhysEnt->GetStatus((pe_status*)&status);
 	m_stats.jumping = (bJump)?true:false;
 	
+	// [NGP] cover (section 127): the move kept along the wall, to it while
+	// getting there, none past its end
+	NGP_CoverFilterMove(m_pGame, this, speedxyz);
+
 	pe_action_move hike;
 	hike.iJump = bJump && !bNoGravity;
 	hike.dir=speedxyz;     
@@ -2285,11 +2376,12 @@ void CPlayer::ProcessWeapons(CXEntityProcessingCmd &cmd)
 	if(!IsMyPlayer())
 		m_walkParams.fCurrLean=cmd.GetLeaning();
 
-	if (cmd.CheckAction(ACTION_NEXT_WEAPON) && (!m_stats.lock_weapon))
+	// [NGP] section 131: nothing switches while the hands hold a thing (m_bNGPNoCycle)
+	if (cmd.CheckAction(ACTION_NEXT_WEAPON) && (!m_stats.lock_weapon) && !m_bNGPNoCycle)
 	{
 		SelectNextWeapon();		
 	}
-	else if (cmd.CheckAction(ACTION_PREV_WEAPON) && (!m_stats.lock_weapon))
+	else if (cmd.CheckAction(ACTION_PREV_WEAPON) && (!m_stats.lock_weapon) && !m_bNGPNoCycle)
 	{
 		SelectPrevWeapon();
 	}
@@ -2435,11 +2527,28 @@ void CPlayer::ProcessWeapons(CXEntityProcessingCmd &cmd)
 	const bool cookable         = (cookable_fuse || cookable_machete);
 	const float cook_fuse       = 3.1f;
 
+	// [NGP] Water refuses a throw: BasicPlayer.lua Server_OnFireGrenade and
+	// Client_OnFireGrenade return at once when the eyes are under water
+	// (FireGrenade's "underwater" parameter, the same test as m_stats.underwater:
+	// the water level above the eye position) or the player swims. A cook must
+	// not start there (no pin sound, no HUD tint, no fuse, nothing to release),
+	// and one carried into the water ends (GRENADE_COOKING_SPEC "Water").
+	const bool water_refuses = (m_stats.underwater > 0.0f) || IsSwimming();
+
 	if (cmd.CheckAction(ACTION_FIRE_GRENADE))
 	{
 		if (m_stats.weapon_busy <= 0)
 		{
-			if (cookable)
+			if (cookable && water_refuses)
+			{
+				if (m_stats.grenade_cooking)
+				{
+					m_stats.grenade_cooking = false;
+					m_stats.grenade_cook_time = 0.0f;
+					NGP_DebugLog(m_pScriptSystem, GetISystem()->GetILog(), "Cook abort: water (type %d)", m_stats.grenadetype);
+				}
+			}
+			else if (cookable)
 			{
 				// Cookable: HE / Smoke / Flash / Machete
 				if (!m_stats.grenade_cooking)
@@ -2497,7 +2606,13 @@ void CPlayer::ProcessWeapons(CXEntityProcessingCmd &cmd)
 		{
 			m_stats.grenade_cook_time = m_pTimer->GetCurrTime() - m_stats.grenade_cook_start;
 			m_stats.grenade_cooking = false;
-			if (m_stats.weapon_busy <= 0)
+			if (water_refuses)
+			{
+				// [NGP] the key let go the update the water took the cook: nothing to throw
+				m_stats.grenade_cook_time = 0.0f;
+				NGP_DebugLog(m_pScriptSystem, GetISystem()->GetILog(), "Cook abort: water on release (type %d)", m_stats.grenadetype);
+			}
+			else if (m_stats.weapon_busy <= 0)
 			{
 				m_stats.firing_grenade = true;
 				NGP_DebugLog(m_pScriptSystem, GetISystem()->GetILog(), "Cook throw: type %d cook_time=%.2fs", m_stats.grenadetype, m_stats.grenade_cook_time);
@@ -2570,7 +2685,7 @@ void CPlayer::FireGrenade(const Vec3d &origin, const Vec3d &angles, IEntity *pIS
 void CPlayer::SetFiring(bool bIsFiring)
 {
 	eFireType lastft=m_stats.FiringType;
-	if (/*m_pSelectedWeapon &&*/ bIsFiring && IsAlive() && !m_stats.onLadder)
+	if (/*m_pSelectedWeapon &&*/ bIsFiring && IsAlive() && !m_stats.onLadder && !(m_bNGPHeld && m_bIsAI))	// [NGP] a held AI does not fire (a held player may)
 	{
 		switch (m_stats.FiringType)
 		{
@@ -2745,10 +2860,25 @@ void CPlayer::GetFirePosAngles(Vec3d& firePos, Vec3d& fireAngles)
 {
 	if (!m_bIsAI)
 	{
+		// [NGP] a held player whose view is locked shoots from that view, where his
+		// crosshair is (NGPHold.h)
+		if (m_bNGPHeld && m_bNGPHeldView)
+		{
+			fireAngles = m_vNGPHeldViewAngles + m_vShake;
+			firePos = m_vNGPHeldViewPos;
+			return;
+		}
 		// [marco] we must always take leaning into account!
 		fireAngles = m_vEyeAngles+m_vShake;
 		//fireAngles = m_pEntity->GetAngles()+m_vShake;
 		firePos = m_vEyePos;
+		// [NGP] Third person on foot: from the eye at the point the
+		// crosshair (the camera's centre ray) looks at (section 124)
+		{
+			Vec3 vAim;
+			if (NGP_ThirdPersonAimAngles(m_pGame, this, firePos, vAim))
+				fireAngles = vAim+m_vShake;
+		}
 
 		if (m_pVehicle)
 		{
@@ -2842,6 +2972,11 @@ float CPlayer::CalculateAccuracyFactor(float accuracy)
 	// The Adrenaline effect's aim of the local player (CXGame::
 	// NGP_AimSpreadMul, 1 outside it; ADRENALINE_SPEC.md "Aim").
 	float fNGPAim = IsMyPlayer() ? m_pGame->NGP_AimSpreadMul() : 1.0f;
+	// [NGP] The AI aim model (CRYGAME_DLL_SPEC section 104): an AI's cone at the
+	// player x its own movement and suppression (CXPuppetProxy sets it every
+	// frame; 1 for any other target or with the model off).
+	if (m_bIsAI)
+		fNGPAim *= m_NGPAim.fSpreadMul;
 	return factor * stanceAccuracyModifier * GetWeaponInfo().fNGPSpreadMul * fNGPAim;
 }
 
@@ -2902,7 +3037,14 @@ void CPlayer::UpdateWeapon()
 		GetFirePosAngles(firePos, fireAngles);
 
 		if(m_stats.weapon_busy<=0)
-			FireGrenade(firePos, fireAngles, m_pEntity);	
+		{
+			FireGrenade(firePos, fireAngles, m_pEntity);
+			// [NGP] Third person: the body's throw clip (grenade_mp). Vanilla set
+			// m_bGrenadeAnimation only from the network stream, and in single
+			// player firing_grenade is cleared below before UpdateFireAnimations
+			// reads it, so Jack never threw on screen (section 124).
+			m_bGrenadeAnimation = true;
+		}
 
 		if (!GetGame()->IsMultiplayer())
 			m_stats.firing_grenade = false;
@@ -3019,6 +3161,18 @@ void CPlayer::UpdateWeapon()
 			m_stats.canfire=false;
 		}
 
+		// [NGP] AI snipers (CRYGAME_DLL_SPEC section 105): mode 1 holds the trigger
+		// while the scope glints (NGP_AISniper); a mode Lua stopped feeding for
+		// 2 s goes back to vanilla (a script error, the weapon put away).
+		if (m_bIsAI && m_nNGPSniper != 0)
+		{
+			float fNGPNow = GetCurrTime();
+			if (fNGPNow < m_fNGPSniperStamp || fNGPNow - m_fNGPSniperStamp > 2.0f)
+				m_nNGPSniper = 0;
+			else if (m_nNGPSniper == 1)
+				m_stats.firing = false;
+		}
+
     SetFiring(m_stats.firing);
 		
 		if (m_stats.FiringType != eNotFiring)
@@ -3056,6 +3210,14 @@ void CPlayer::UpdateWeapon()
 					if(bullets = pSelectedWeapon->Fire( firePos,fireAngles, this, wi, GetRedirected() ? GetRedirected()->GetPhysics() : NULL))
 				{
 					FRAME_PROFILER( "UpdateWeapon::ScriptEvent_Fire",GetISystem(),PROFILE_GAME );
+
+					// [NGP] AI snipers (CRYGAME_DLL_SPEC section 105): one shot per permit;
+					// Lua sees the count and makes it aim (and glint) again
+					if (m_bIsAI && m_nNGPSniper == 2)
+					{
+						m_nNGPSniper = 1;
+						m_nNGPSniperShots++;
+					}
 
 					if(m_pMountedWeapon)	// start fire animation on mounted weapon
 						m_pMountedWeapon->SendScriptEvent(ScriptEvent_Fire,1);
@@ -3383,7 +3545,8 @@ void CPlayer::UpdateFireAnimations()
 	// in relaxed stance
 	// swimming
 	// on ladder
-	if(!m_AnimationSystemEnabled || m_CurStance == eRelaxed || m_bSwimming || m_stats.onLadder)	
+	if(!m_AnimationSystemEnabled || m_CurStance == eRelaxed || m_bSwimming || m_stats.onLadder
+		|| NGP_CoverActive(this))	// [NGP] cover: the cover clips hold the gun (section 127)
 	{	
 		m_sPrevAniNameLayer1.clear();
 		m_pEntity->StartAnimation(0, NULL, 1, .15f);
@@ -3457,7 +3620,7 @@ void CPlayer::UpdateFireAnimations()
 		}
 	}
 	else 
-	if( m_aimLook && m_stats.canfire )
+	if( NGPAimLayer(m_aimLook, m_stats.canfire, m_bNGPUnarmed && m_bIsAI) )	// [NGP] section 117: no aim clips with empty hands
 	{
 
 		m_fShootAniLength -= m_pTimer->GetFrameTime();
@@ -3819,7 +3982,7 @@ float curAniRefSpeed = -1;
 		{		
 			curAniRefSpeed = -1;
 		}
-		else if(m_stats.bIsLimping )
+		else if(NGPLimpAnim(m_stats.bIsLimping, m_bNGPLimp, m_nStanding))	// [NGP] section 108: crouch / prone of the NGP limp scale as usual
 		{
 			curAniRefSpeed = -1;
 		}
@@ -3906,6 +4069,21 @@ void CPlayer::StartAnimation( const SPlayerUpdateContext &ctx  )
 	FUNCTION_PROFILER( GetISystem(),PROFILE_GAME );
 
 	char aniName[32];
+	// [NGP] cover (section 127): the cover clips (along the wall, idle or
+	// moving, standing or crouched) at the speed along the wall
+	float fNGPCoverAnim = 1.0f;
+	const char *szNGPCover = NGP_CoverClip(this, Vec3(ctx.status.vel.x, ctx.status.vel.y, 0).Length(), fNGPCoverAnim);
+	if (szNGPCover)
+	{
+		m_JumpStage=0;
+		m_JumpAniLenght=0;
+		m_pEntity->SetAnimationSpeed( fNGPCoverAnim );
+		if (m_sPrevAniName == szNGPCover)
+			return;
+		m_pEntity->StartAnimation(0, szNGPCover, 0, 0.2f);
+		m_sPrevAniName = szNGPCover;
+		return;
+	}
 	if( m_stats.onLadder)
 	{
 		strcpy( aniName,"ladder_loop" );
@@ -4018,7 +4196,13 @@ void CPlayer::StartAnimation( const SPlayerUpdateContext &ctx  )
 		}
 	}
 
-	if(m_sPrevAniName == aniName)
+	// [NGP] Disarmed mercs (section 117, NGPUnarmedRules.h): the model's clip
+	// with arms free of a gun is asked for by its name (<clip>_ngpun); the
+	// vanilla clip plays where the model has none, the name asked for kept so
+	// that it is not asked again every frame.
+	char aniUnarmed[96];
+	const char *aniWant = NGPUnarmedClip(aniUnarmed, sizeof(aniUnarmed), aniName, m_bNGPUnarmed && m_bIsAI);
+	if(m_sPrevAniName == aniWant)
 		return;
 
 	if(m_stats.landing && !m_bIsAI)
@@ -4053,8 +4237,9 @@ void CPlayer::StartAnimation( const SPlayerUpdateContext &ctx  )
 		m_JumpStage=0;
 		blendTime = 0.15f;
 	}
-	m_pEntity->StartAnimation(0, aniName, 0, blendTime );//.3f);
-	m_sPrevAniName = aniName;
+	if(aniWant == aniName || !m_pEntity->StartAnimation(0, aniWant, 0, blendTime ))	// [NGP] section 117
+		m_pEntity->StartAnimation(0, aniName, 0, blendTime );//.3f);
+	m_sPrevAniName = aniWant;
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -4072,7 +4257,11 @@ bool CPlayer::GenerateAnimationName( char *aniName )
 {
 	strcpy( aniName,"" );
 
-	if(m_stats.bIsLimping)
+	// [NGP] Wounded mercs limp (section 108, NGPLimpRules.h): the NGP limp plays the
+	// standing limp clips only standing and walks where a limping run or sprint
+	// would ask for a clip no model has (lrunfwd, lsprintfwd).
+	bool bLimpAnim = NGPLimpAnim(m_stats.bIsLimping, m_bNGPLimp, m_nStanding);
+	if(bLimpAnim)
 		strcpy( aniName,"l" );
 	else
 		switch(m_nStanding)
@@ -4095,7 +4284,7 @@ bool CPlayer::GenerateAnimationName( char *aniName )
 		default:
 			return false;
 	}
-	switch(m_nMode)
+	switch(NGPLimpMode(bLimpAnim, m_bNGPLimp, m_nMode))	// [NGP] section 108
 	{
 	case 0:
 		strcat( aniName,"idle" );
@@ -4731,6 +4920,33 @@ bool CPlayer::NGPSetWeaponSlot(int nSlot, int nWeaponID)
 }
 
 //////////////////////////////////////////////////////////////////////
+// [NGP] The heal (HEAL_SPEC.md): weapon nWeaponID owned without a slot, so
+// the slot keys, the next / previous weapon, the inventory and the HUD's
+// slots never see it (the heal's bare arms, NGPBandage); SelectWeapon takes
+// it, as it takes any owned weapon. bOwn false takes it away as
+// MakeWeaponAvailable(.., false) does (out of a slot it got from a load, the
+// first weapon selected when it was in hand). Returns false for an unknown
+// class.
+bool CPlayer::NGPOwnWeapon(int nWeaponID, bool bOwn)
+{
+	PlayerWeaponsItor it = m_mapPlayerWeapons.find(nWeaponID);
+	if (it == m_mapPlayerWeapons.end())
+		return false;
+	if (!bOwn)
+	{
+		MakeWeaponAvailable(nWeaponID, false);
+		return true;
+	}
+	CWeaponClass *pWC = GetGame()->GetWeaponSystemEx()->GetWeaponClassByID(nWeaponID);
+	if (pWC && !pWC->IsLoaded())
+		pWC->Load();
+	if (!(*it).second.owns)
+		(*it).second.iFireMode = 0;
+	(*it).second.owns = true;
+	return true;
+}
+
+//////////////////////////////////////////////////////////////////////
 CWeaponClass *CPlayer::DeselectWeapon()
 {
 
@@ -4860,6 +5076,15 @@ void CPlayer::UpdateDrawAngles( )
 	}
 	else if (m_pEntity->IsBound())
 		vAngles = angles;
+	// [NGP] held: upright with the yaw NGP_HoldApplyAll set. A held player's
+	// angles carry his look's pitch (the locked view's, 29 degrees down): drawn
+	// with it, his body leaned about his feet and his neck left the hand by
+	// 0.6 m (suite big_grab_kick, 2026-11-03)
+	else if (m_bNGPHeld)
+		vAngles = Vec3d(0, 0, angles.z);
+	// [NGP] cover (section 127): along the wall, whatever the view
+	else if (NGP_CoverBodyYaw(this, vAngles.z))
+		vAngles = Vec3d(0, 0, vAngles.z);
 	else if (m_CurStance == eProne )		
 		vAngles = m_EnvTangent;
 	else
@@ -4894,6 +5119,12 @@ void CPlayer::OnDraw(const SRendParams & _RendParams)
 {
 	//return;
 
+	// [NGP] Body shadows: the flashlight casts stencil shadows on High and Very
+	// High; the player's own body (third person, photo mode, the kill camera)
+	// casts none from the light at his own gun (CRYGAME_DLL_SPEC section 122).
+	if (NGP_BodyShadowOwnFlashlight(_RendParams.pShadowVolumeLightSource, m_pEntity))
+		return;
+
 	OnDrawMountedWeapon( _RendParams );
 
 	// [NGP] Photo mode hid the local player's body (H): not in any pass. The
@@ -4906,8 +5137,21 @@ void CPlayer::OnDraw(const SRendParams & _RendParams)
 	// if nRecursionLevel is not 0 - use only 3tp person view ( for reflections )
 	int nRecursionLevel = (int)m_pGame->GetSystem()->GetIRenderer()->EF_Query(EFQ_RecurseLevel) - 1;
 
+	// [NGP] First-person body: the hips and legs in the main pass, before the
+	// first-person weapon; every other pass draws the whole body below
+	// (CRYGAME_DLL_SPEC section 84).
+	if (m_bFirstPerson && !nRecursionLevel && IsMyPlayer())
+		NGP_FpBodyDraw(m_pGame, this, _RendParams);
+
+	// [NGP] First-person body: a lamp's stencil shadow volume pass in first
+	// person (ERF_CASTSHADOWVOLUME, kept on by NGP_FpBodyUpdate) draws the
+	// whole body's volume below, as in third person and as the sun's shadow
+	// maps draw it; vanilla went to the first-person weapon and drew nothing.
+	// The legs part casts no volume (its materials, tools/make_fp_body.py).
+	bool bNGPFpVolume = m_bFirstPerson && !nRecursionLevel && _RendParams.pShadowVolumeLightSource && IsMyPlayer();
+
 	// draw first person weapon
-	if(m_bFirstPerson && !nRecursionLevel && m_stats.drawfpweapon	&& m_nSelectedWeaponID != -1)
+	if(m_bFirstPerson && !nRecursionLevel && m_stats.drawfpweapon	&& m_nSelectedWeaponID != -1 && !bNGPFpVolume)
 	{
 		CWeaponClass* pWeapon		= GetSelectedWeapon();
 		ICryCharInstance *pInst	= pWeapon->GetCharacter();
@@ -4936,7 +5180,7 @@ void CPlayer::OnDraw(const SRendParams & _RendParams)
 	if (!pChar)
 		return;
 
-	if (!(pChar->GetFlags() & CS_FLAG_DRAW_MODEL) && !nRecursionLevel)
+	if (!(pChar->GetFlags() & CS_FLAG_DRAW_MODEL) && !nRecursionLevel && !bNGPFpVolume)
 		return;
 
   SRendParams RendParams = _RendParams;
@@ -5000,7 +5244,11 @@ void CPlayer::OnDraw(const SRendParams & _RendParams)
 	if (_RendParams.pShadowVolumeLightSource)
 	{
 		if(m_pEntity->GetRndFlags()&ERF_CASTSHADOWVOLUME)
+		{
 			pChar->RenderShadowVolumes(&RendParams, (m_pEntity->GetRndFlags()&ERF_SELFSHADOW) ? 0 : 10);
+			if (bNGPFpVolume)
+				NGP_FpBodyVolumeDrawn();
+		}
 	}
 	else
 		pChar->Draw(RendParams,m_pEntity->GetPos());
@@ -5447,6 +5695,23 @@ void CPlayer::StartDie( const Vec3d& hitImpuls, const Vec3d hitPoint, int hitpar
 	m_pEntity->EnableAI(false);
 
 	m_pEntity->KillTimer();
+}
+
+//////////////////////////////////////////////////////////////////////
+// [NGP] A held body loaded from a save (GameLoading.cpp NGP_KeepDeadInSave,
+// BODY_DISCOVERY_SPEC "Saves"): the loader made its ragdoll and its script
+// went to the Dead state (BasicAI's loaded-body path, build PATCH 76), then
+// LoadGame gave it back its weapon and its stats. Dead again: health 0, no
+// weapon in hand, the AI off, the corpse timer running as StartDie runs it.
+// The script's timer is kept (the Dead state set it).
+void CPlayer::NGP_LoadedDead()
+{
+	m_stats.health = 0;
+	if (!m_pGame->IsMultiplayer())
+		m_fDeathTimer = m_pGame->p_deathtime->GetFVal();
+	SwitchFlashLight( false );
+	DeselectWeapon();
+	m_pEntity->EnableAI(false);
 }
 
 //////////////////////////////////////////////////////////////////////

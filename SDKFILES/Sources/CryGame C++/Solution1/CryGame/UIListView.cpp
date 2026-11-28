@@ -47,6 +47,7 @@ CUIListView::CUIListView()
 	m_fTotalHeight(0.0f),
 	m_fColumnTextSpacing(0),
 	m_cSelectionColor(0.0f, 0.0f, 0.8f, 0.8f),
+	m_cRowStripeColor(0.0f, 0.0f, 0.0f, 0.0f),
 	m_iNoSort(0),
 	m_cSortByColor(0.0f, 0.0f, 0.85f, 1.0f),
 	m_cSortByTextColor(1.0f, 1.0f, 1.0f, 1.0f)
@@ -737,6 +738,7 @@ void CUIListView::InitializeTemplate(IScriptSystem *pScriptSystem)
 
 	REGISTER_SCRIPTOBJECT_MEMBER(pScriptSystem, CUIListView, SetCellSpacing);
 	REGISTER_SCRIPTOBJECT_MEMBER(pScriptSystem, CUIListView, GetCellSpacing);
+	REGISTER_SCRIPTOBJECT_MEMBER(pScriptSystem, CUIListView, SetRowStripeColor);	// [NGP]
 	REGISTER_SCRIPTOBJECT_MEMBER(pScriptSystem, CUIListView, SetCellPadding);
 	REGISTER_SCRIPTOBJECT_MEMBER(pScriptSystem, CUIListView, GetCellPadding);
 	REGISTER_SCRIPTOBJECT_MEMBER(pScriptSystem, CUIListView, SetItemHeight);
@@ -1468,6 +1470,13 @@ int CUIListView::DrawListColumn(int iIndex, const UIRect &pColumnRect, const UIR
 
 		m_pUISystem->SetScissor(&pClippedRect);
 
+		// [NGP] every odd row tinted (SetRowStripeColor, off by default): a table
+		// that reads line by line, under the selection and the text
+		if (m_cRowStripeColor.a > 0.0f && (pItem->iIndex & 1))
+		{
+			m_pUISystem->DrawQuad(pClippedRect, m_cRowStripeColor);
+		}
+
 		if (IsSelectedIndex(pItem->iIndex))
 		{
 			if (!m_bColumnSelect)
@@ -1680,6 +1689,27 @@ int CUIListView::GetCellSpacing(IFunctionHandler *pH)
 }
 
 ////////////////////////////////////////////////////////////////////// 
+// [NGP] SetRowStripeColor("r g b a"): the tint of every odd row, in the page's colour
+// strings ("255 255 255 20"); alpha 0 turns it off. Nothing sets it by default.
+int CUIListView::SetRowStripeColor(IFunctionHandler *pH)
+{
+	if (pH->GetParamCount() < 1)
+	{
+		m_pScriptSystem->RaiseError("%s:SetRowStripeColor wrong number of arguments", GetName().c_str());
+		return pH->EndFunctionNull();
+	}
+
+	char *szColor = NULL;
+
+	if (pH->GetParam(1, szColor) && szColor)
+	{
+		m_pUISystem->RetrieveColor(&m_cRowStripeColor, szColor);
+	}
+
+	return pH->EndFunctionNull();
+}
+
+//////////////////////////////////////////////////////////////////////
 int CUIListView::SetItemHeight(IFunctionHandler *pH)
 {
 	RETURN_INT_FROM_SCRIPT(m_pScriptSystem, GetName().c_str(), SetItemHeight, m_fItemHeight);
